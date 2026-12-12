@@ -1449,13 +1449,31 @@ function demoLaden() {
 /* =====================================================================
    Start
    ===================================================================== */
+// Läuft der Manager im App-Fenster einer anderen App (z. B. HeLP Desk, wenn Chrome einen Link dort öffnet)?
+// Das eigene App-Fenster startet mit ?app (start_url) oder entsteht beim Installieren; das merkt sich das Fenster.
+const APP_MODUS = '(display-mode: standalone), (display-mode: window-controls-overlay), (display-mode: minimal-ui)';
+if (new URL(location.href).searchParams.has('app')) sessionStorage.setItem('mgr-eigenes-fenster', '1');
+window.addEventListener('appinstalled', () => sessionStorage.setItem('mgr-eigenes-fenster', '1'));
+function fremdesFenster() {
+  if (!matchMedia(APP_MODUS).matches || sessionStorage.getItem('mgr-eigenes-fenster')) return false;
+  const ziel = location.origin + location.pathname;
+  document.body.insertAdjacentHTML('beforeend', `<div class="dlg-bg" style="z-index:100"><div class="dlg"><h2>Falsches Fenster</h2><div class="dlg-inhalt">
+    <p style="margin-top:4px">Der HeLP Manager ist im Fenster einer anderen App aufgegangen (vermutlich HeLP Desk). Öffne ihn in einem normalen Browser-Tab – dort kannst du ihn auch als eigene App installieren (⋮ → „Streamen, speichern und teilen“ → „Seite als App installieren“).</p></div>
+    <div class="dlg-knoepfe"><button class="btn" id="fwDesk">Zurück zu HeLP Desk</button><button class="btn prim" id="fwTab">Im Browser öffnen</button></div></div></div>`);
+  $('#fwTab').onclick = () => { window.open(ziel, '_blank', 'noopener'); location.href = new URL(DESK, location.href).href; };
+  $('#fwDesk').onclick = () => { location.href = new URL(DESK, location.href).href; };
+  return true;
+}
+
 (async () => {
   if (BETA) $('#betaSchild').classList.remove('hidden');
+  if (fremdesFenster()) return;
   const url = new URL(location.href), key = url.searchParams.get('teams');
   if (key) {
     url.searchParams.delete('teams'); history.replaceState(null, '', url.pathname + url.search + url.hash);
     try { const cfg = schluesselLesen(key); lsSchreiben('help-m365', { ...cfg, seit: Date.now() }); M.cfg = cfg; toast(`Verbunden mit ${cfg.schule}.`, 'ok'); } catch (e) { toast(e.message, 'err'); }
   }
+  if (url.searchParams.has('app')) { url.searchParams.delete('app'); history.replaceState(null, '', url.pathname + url.search + url.hash); }
   if (new URL(location.href).searchParams.has('demo')) { D.demo = true; S.queue = []; return neuLaden(); }
   if (M.cfg && M365_MOEGLICH) { try { await pcaHolen(); } catch (e) { console.warn('Microsoft 365', e); } }
   if (M.konto) neuLaden(); else ansicht('start');
