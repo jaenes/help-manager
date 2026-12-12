@@ -1,0 +1,1466 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>HeLP Manager</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/favicon-64.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="theme-color" content="#FFFFFF">
+<!--
+  HeLP Manager – Lernprofis erfassen, Lernprofi-Ausweise (RFID-Karten) drucken und ausgeben, Blacklist pflegen.
+  Ersetzt die Power App „Lernprofis erfassen“. Dieselben SharePoint-Listen („HeLP Lernprofis“, „Blacklist“)
+  auf der HeLP-Seite, gelesen und geschrieben über Microsoft Graph im Namen der angemeldeten Lehrkraft.
+  Anmeldung und Schlüssel der Schule wie in HeLP Desk (gleiche App-Registrierung). Anmeldebaustein und Rückkehrseite
+  kommen von HeLP Desk (…/help-editor/ bzw. …/help-editor/beta/) – gleicher Ursprung, daher geteilte Anmeldung.
+  Unterschriften und eigene Fotos liegen in der Dokumentbibliothek der HeLP-Seite unter „Lernprofi-Ausweise“
+  (Lernende haben auf die Seite keinen Zugriff).
+-->
+<style>
+:root{--pink:#FE0176;--pink-d:#E4006A;--pink-h:#FFEFF6;--bg:#F4F3F7;--line:#E4E2EA;--text:#1F1D26;--muted:#6E6A7C;
+  --ok:#1B9A55;--warn:#E68C00;--err:#D0193A;--blau:#3B6FE0;--r:16px;
+  --schatten:0 1px 2px rgba(40,30,60,.06),0 8px 24px rgba(40,30,60,.06)}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+.hidden{display:none!important}
+#app{display:flex;flex-direction:column;height:100vh;height:100dvh}
+
+/* Kopfzeile */
+#top{display:flex;align-items:center;gap:10px;padding:0 16px;height:60px;background:#fff;border-bottom:1px solid var(--line);flex:none}
+.logo{display:flex;align-items:center;gap:8px;font-weight:800;font-size:17px;letter-spacing:.2px;white-space:nowrap}
+.logo img{height:26px}
+.logo span{color:var(--pink)}
+.beta{background:var(--pink);color:#fff;font-size:10px;font-weight:800;letter-spacing:.6px;padding:2px 6px;border-radius:5px;text-transform:uppercase}
+nav{display:flex;gap:4px;margin-left:18px;background:#F1EFF5;border-radius:12px;padding:3px}
+nav button{border:0;background:none;border-radius:9px;padding:7px 14px;font-weight:600;color:var(--muted);display:flex;align-items:center;gap:7px;white-space:nowrap}
+nav button.an{background:#fff;color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.1)}
+nav button i{font-style:normal;background:#E2DFE8;color:var(--muted);border-radius:20px;font-size:11px;padding:0 7px;line-height:18px;font-weight:700}
+nav button i.heiss{background:var(--warn);color:#fff}
+nav button i.pink{background:var(--pink);color:#fff}
+.fill{flex:1}
+.stand{font-size:12px;color:var(--muted);white-space:nowrap}
+.konto{display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:#fff;border-radius:20px;padding:3px 10px 3px 3px;font-weight:600;font-size:13px;max-width:240px}
+.konto .av{width:28px;height:28px;border-radius:50%;background:#EEE9F5 center/cover;display:grid;place-items:center;font-size:11px;color:#7A7389;flex:none}
+.konto span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (max-width:1050px){.stand,.logo img{display:none}nav{margin-left:4px}nav button{padding:7px 9px}}
+@media (max-width:760px){nav button .lbl{display:none}.konto span{display:none}}
+
+/* Knöpfe */
+.btn{border:1px solid var(--line);background:#fff;border-radius:10px;padding:8px 13px;display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap;line-height:1.2;font-weight:600}
+.btn:hover{background:#F7F6FA;border-color:#D6D3DF}
+.btn:disabled{opacity:.4;cursor:default}
+.btn.prim{background:var(--pink);border-color:var(--pink);color:#fff}
+.btn.prim:hover{background:var(--pink-d)}
+.btn.gruen{background:var(--ok);border-color:var(--ok);color:#fff}
+.btn.gefahr{color:var(--err)}
+.btn.gefahr.voll{background:var(--err);border-color:var(--err);color:#fff}
+.btn.ghost{border-color:transparent;background:transparent}
+.btn.ghost:hover{background:#F1F0F5}
+.btn.klein{padding:5px 9px;font-size:12.5px;border-radius:8px}
+.btn.gross{padding:13px 20px;font-size:16px;border-radius:13px}
+.btn.icon{padding:7px 9px}
+
+/* Hauptbereich */
+#main{flex:1;min-height:0;position:relative}
+.ansicht{position:absolute;inset:0;display:none}
+.ansicht.an{display:flex}
+.panel{background:#fff;border-radius:18px;box-shadow:var(--schatten)}
+.zwei{display:grid;grid-template-columns:370px minmax(0,1fr);gap:18px;padding:18px;width:100%;min-height:0}
+@media (max-width:900px){.zwei{grid-template-columns:1fr}.zwei.detail>.liste{display:none}.zwei:not(.detail)>.detail-w{display:none}}
+.liste{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.liste-kopf{padding:14px 14px 8px;display:flex;flex-direction:column;gap:8px}
+.zeile{display:flex;gap:8px;align-items:center}
+.suche{flex:1;min-width:0;border:0;border-radius:11px;padding:10px 12px;font-size:14px;background:var(--bg)}
+.suche:focus,.feld:focus{outline:2px solid #FFC2DD;background:#fff}
+select.wahl{border:0;border-radius:10px;padding:9px 9px;background:#EFEDF3;font-weight:600;min-width:0}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border:1px solid var(--line);background:#fff;border-radius:20px;padding:4px 10px;font-size:12.5px;font-weight:600;color:var(--muted);display:inline-flex;gap:6px;align-items:center}
+.chip b{font-weight:700;color:var(--text)}
+.chip.an{background:var(--text);border-color:var(--text);color:#fff}
+.chip.an b{color:#fff}
+.liste-info{font-size:12px;color:var(--muted);padding:0 16px 6px;display:flex;justify-content:space-between;gap:8px;align-items:center}
+.liste-info label{display:flex;gap:5px;align-items:center;cursor:pointer}
+.eintraege{overflow:auto;flex:1;padding:0 8px 10px;-webkit-overflow-scrolling:touch}
+.eintrag{display:flex;align-items:center;gap:11px;width:100%;border:0;background:none;text-align:left;padding:8px 10px;border-radius:13px;margin-bottom:2px;position:relative}
+.eintrag:hover{background:#F7F6FA}
+.eintrag.an{background:var(--pink-h);box-shadow:inset 0 0 0 1.5px #FFB3D3}
+.eintrag input[type=checkbox]{width:17px;height:17px;accent-color:var(--pink);flex:none;margin:0}
+.ename{flex:1;min-width:0}
+.ename b{display:block;font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ename small{color:var(--muted);font-size:12px;display:flex;gap:6px;align-items:center;white-space:nowrap;overflow:hidden}
+.foto{--g:44px;width:var(--g);height:var(--g);flex:none;border-radius:50%;background:linear-gradient(135deg,#EEE9F5,#E2DCEB) center/cover no-repeat;display:grid;place-items:center;font-weight:700;color:#7A7389;font-size:calc(var(--g)*.34)}
+.foto.bild{color:transparent}
+.zustand{font-size:11px;font-weight:700;border-radius:20px;padding:2px 8px;white-space:nowrap;flex:none}
+.z-neu{background:#EEF2FF;color:var(--blau)}
+.z-gedruckt{background:#F3EEFF;color:#7B4FD6}
+.z-abholbereit{background:#FFF3DF;color:#B06800}
+.z-ausgegeben{background:#E5F6EC;color:var(--ok)}
+.z-abgelehnt{background:#FDE8EC;color:var(--err)}
+.st{width:9px;height:9px;border-radius:50%;display:inline-block;flex:none}
+.st-Offen{background:#A9A4B4}.st-Genehmigt{background:var(--pink)}.st-Abgelehnt{background:var(--err)}
+.bl-mark{color:var(--err);font-weight:800}
+.leer-hinweis{display:grid;place-items:center;text-align:center;color:var(--muted);padding:60px 20px;gap:10px;font-size:15px}
+.leer-hinweis b{color:var(--text);font-size:17px}
+.leer-hinweis svg{width:64px;height:64px;color:#D9D3E3}
+.lade{color:var(--muted);padding:30px;text-align:center}
+
+/* Detail */
+.detail-w{min-height:0;overflow:auto;padding:2px 2px 90px;-webkit-overflow-scrolling:touch}
+.held{display:grid;grid-template-columns:auto 1fr auto;gap:18px;align-items:center;padding:20px 22px}
+.held .foto{--g:96px}
+.held h2{margin:0 0 6px;font-size:22px;line-height:1.2}
+.held-chips{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.pille{border-radius:20px;padding:3px 10px;font-size:12px;font-weight:700;background:#F1EFF5;color:#4A4658}
+.held-akt{display:flex;flex-direction:column;gap:8px;align-items:stretch}
+@media (max-width:700px){.held{grid-template-columns:auto 1fr}.held-akt{grid-column:1/3;flex-direction:row;flex-wrap:wrap}}
+.warnung{margin:14px 0 0;border-radius:13px;padding:11px 14px;display:flex;gap:10px;align-items:flex-start;font-size:13.5px}
+.warnung.rot{background:#FDE8EC;color:#8E0F27;border:1px solid #F7B9C5}
+.warnung.gelb{background:#FFF6E3;color:#7A4B00;border:1px solid #FFD98A}
+.warnung b{display:block}
+.raster{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:16px;margin-top:16px}
+.kasten{padding:18px 20px}
+.kasten h3{margin:0 0 14px;font-size:13px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);display:flex;justify-content:space-between;align-items:center;gap:8px}
+.kasten h3 small{text-transform:none;letter-spacing:0;font-weight:500}
+.feldz{display:flex;flex-direction:column;gap:5px;margin-bottom:13px}
+.feldz>span{font-size:12.5px;font-weight:600;color:var(--muted)}
+.feld{border:1px solid var(--line);border-radius:10px;padding:9px 11px;background:#fff;width:100%;min-width:0}
+textarea.feld{min-height:90px;resize:vertical}
+.feld.geaendert{border-color:var(--warn);box-shadow:0 0 0 2px #FFE2B0}
+.uid-zeile{display:flex;gap:8px}
+.uid-zeile .feld{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:15px;letter-spacing:.5px}
+.uid-zeile.scan .feld{outline:3px solid var(--pink);animation:puls 1.2s infinite}
+@keyframes puls{50%{outline-color:#FFB3D3}}
+.hinweis{font-size:12px;color:var(--muted)}
+.hinweis.warn{color:#B06800;font-weight:600}
+.hinweis.err{color:var(--err);font-weight:600}
+.ablauf{display:flex;flex-direction:column;gap:0;margin-bottom:6px}
+.schritt{display:grid;grid-template-columns:30px 1fr auto;gap:12px;align-items:center;padding:10px 0;border-bottom:1px dashed var(--line)}
+.schritt:last-child{border-bottom:0}
+.schritt .nr{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:13px;background:#F1EFF5;color:#A9A4B4}
+.schritt.ok .nr{background:var(--ok);color:#fff}
+.schritt.jetzt .nr{background:var(--pink);color:#fff}
+.schritt b{display:block;font-size:14px}
+.schritt small{color:var(--muted);font-size:12.5px}
+.bildfeld{border:1.5px dashed #D6D1DE;border-radius:14px;min-height:120px;display:grid;place-items:center;background:#FBFAFD;overflow:hidden;position:relative}
+.bildfeld img{max-width:100%;max-height:150px;display:block}
+.bildfeld.foto-f img{max-height:200px;border-radius:8px}
+.bildfeld .leer{color:#A9A4B4;font-size:13px;padding:20px;text-align:center}
+.knopfreihe{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.speicherleiste{position:sticky;bottom:12px;margin-top:16px;display:flex;align-items:center;gap:12px;padding:12px 16px;background:#1F1D26;color:#fff;border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+.speicherleiste span{flex:1;font-weight:600}
+.speicherleiste .btn:not(.prim){background:transparent;color:#fff;border-color:#55505F}
+.mini-karte{display:flex;justify-content:center;padding:6px 0}
+.mini-karte .karte{transform-origin:top center}
+
+/* Druck */
+.druck-w{display:grid;grid-template-columns:400px minmax(0,1fr);gap:18px;padding:18px;width:100%;min-height:0}
+@media (max-width:1000px){.druck-w{grid-template-columns:1fr;overflow:auto}}
+.druck-liste{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.dz{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;padding:8px 12px;border-bottom:1px solid #F1EFF5}
+.dz input{border:1px solid transparent;border-radius:8px;padding:5px 7px;width:100%;font-weight:600;background:transparent}
+.dz input:hover,.dz input:focus{border-color:var(--line);background:#fff}
+.dz small{display:block;color:var(--muted);font-size:11.5px;padding-left:8px}
+.dz small.warn{color:#B06800}
+.vorschau{overflow:auto;padding:20px;min-height:0}
+.vorschau-raster{display:flex;flex-wrap:wrap;gap:22px;justify-content:center}
+.vk{display:flex;flex-direction:column;gap:6px;align-items:center}
+.vk-rahmen{width:calc(85.6mm * var(--z));height:calc(54mm * var(--z));position:relative}
+.vk-rahmen .karte{position:absolute;top:0;left:0;transform:scale(var(--z));transform-origin:0 0;box-shadow:0 2px 10px rgba(40,30,60,.18);border-radius:3.2mm}
+.vk small{color:var(--muted);font-size:12px}
+.optionen{padding:14px 16px;border-bottom:1px solid #F1EFF5;display:flex;flex-direction:column;gap:10px}
+.seg{display:inline-flex;border-radius:11px;padding:3px;background:#EFEDF3}
+.seg button{border:0;background:none;border-radius:8px;padding:6px 12px;font-weight:600;color:var(--muted)}
+.seg button.an{background:#fff;color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.1)}
+
+/* Ausweiskarte (85,6 × 54 mm) */
+.karte{width:85.6mm;height:54mm;position:relative;overflow:hidden;background:#fff;font-family:"Lato","Carlito","Segoe UI",Helvetica,Arial,sans-serif;color:#333;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.karte .k-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.karte .k-deko{position:absolute;inset:0}
+.karte .k-logo{position:absolute;left:3.1mm;top:7.2mm;width:35.5mm}
+.karte .k-foto{position:absolute;left:9.4mm;top:16.4mm;width:24.8mm;height:31.6mm;border:.65mm solid var(--kf,#FE0176);background:#EEE9F5;overflow:hidden;display:grid;place-items:center;color:#9A93A8;font-weight:800;font-size:7mm}
+.karte .k-foto img{width:100%;height:100%;object-fit:cover;display:block}
+.karte .k-titel{position:absolute;left:41mm;top:10.6mm;right:1mm;font-weight:900;font-size:3.65mm;line-height:1;letter-spacing:-.02mm;color:#000;white-space:nowrap;overflow:hidden}
+.karte .k-z{position:absolute;left:41mm;right:1.5mm;display:flex;gap:1.2mm;align-items:baseline;white-space:nowrap;line-height:1}
+.karte .k-z span{color:#747474;font-weight:800;font-size:2.8mm;flex:none}
+.karte .k-z b{font-weight:800;font-size:2.8mm;color:#333;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.karte .k-z.k-lk span,.karte .k-z.k-lk b{font-size:2.2mm}
+.karte .k-z.k-lk{gap:.4mm}
+.karte .k-ust{position:absolute;left:45mm;top:30mm;width:28mm;height:5.6mm;display:flex;align-items:center;justify-content:center}
+.karte .k-ust img{max-width:100%;max-height:100%;display:block}
+.karte .k-schule{position:absolute;left:38.8mm;right:3.5mm;top:41.6mm;height:6.4mm;display:flex;align-items:center;justify-content:flex-start}
+.karte .k-schule img{max-height:100%;max-width:100%}
+.karte .k-band{position:absolute;left:0;right:0;bottom:0;height:1.6mm;background:var(--kf,#FE0176)}
+
+/* Ausgabe */
+.ausgabe-w{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:18px;padding:18px;min-height:0}
+@media (max-width:1000px){.ausgabe-w{grid-template-columns:1fr;overflow:auto}}
+.scan-box{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding:34px 30px;gap:18px;overflow:auto}
+.scan-box h2{margin:0;font-size:24px}
+.scan-eingabe{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:28px;text-align:center;letter-spacing:2px;border:2px solid var(--line);border-radius:16px;padding:16px;width:min(520px,100%)}
+.scan-eingabe:focus{outline:0;border-color:var(--pink);box-shadow:0 0 0 5px #FFE0EE}
+.welle{width:90px;height:90px;color:var(--pink)}
+.treffer{width:min(640px,100%);border-radius:20px;padding:22px;display:grid;grid-template-columns:auto 1fr;gap:20px;align-items:center;border:2px solid var(--line)}
+.treffer .foto{--g:120px}
+.treffer h3{margin:0 0 6px;font-size:24px}
+.treffer.ok{border-color:#9AD9B4;background:#F2FBF5}
+.treffer.warn{border-color:#FFD98A;background:#FFFAEF}
+.treffer.err{border-color:#F7B9C5;background:#FFF5F7}
+.treffer .akt{grid-column:1/3;display:flex;gap:10px;flex-wrap:wrap}
+.protokoll{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.protokoll h3{margin:0;padding:16px 18px 8px;font-size:13px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted)}
+.prot-z{display:flex;gap:10px;align-items:center;padding:8px 18px;border-top:1px solid #F1EFF5;font-size:13px}
+.prot-z .foto{--g:34px}
+.prot-z small{color:var(--muted);display:block}
+
+/* Blacklist */
+.bl-eintrag .foto{background:linear-gradient(135deg,#FDE8EC,#F7CBD4)}
+
+/* Start */
+.start{flex:1;display:grid;place-items:center;padding:20px;overflow:auto}
+.start-box{max-width:560px;width:100%;padding:34px 34px 28px;text-align:center}
+.start-box img{width:260px;max-width:80%}
+.start-box h1{font-size:24px;margin:18px 0 8px}
+.start-box h1 span{color:var(--pink)}
+.start-box p{color:var(--muted);margin:0 0 18px}
+.start-box .feld{text-align:center;font-family:ui-monospace,Menlo,Consolas,monospace;margin-bottom:10px}
+.start-box .knopfreihe{justify-content:center}
+
+/* Dialoge */
+.dlg-bg{position:fixed;inset:0;background:rgba(31,29,38,.45);display:grid;place-items:center;z-index:50;padding:16px;animation:ein .15s}
+@keyframes ein{from{opacity:0}}
+.dlg{background:#fff;border-radius:20px;box-shadow:0 20px 60px rgba(0,0,0,.3);width:min(560px,100%);max-height:calc(100dvh - 32px);display:flex;flex-direction:column}
+.dlg.breit{width:min(900px,100%)}
+.dlg h2{margin:0;padding:20px 22px 6px;font-size:19px}
+.dlg-inhalt{padding:8px 22px 6px;overflow:auto}
+.dlg-knoepfe{display:flex;gap:8px;justify-content:flex-end;padding:14px 22px 18px;flex-wrap:wrap}
+.pad{width:100%;aspect-ratio:3/1;border:2px dashed #D6D1DE;border-radius:14px;background:#fff;touch-action:none;cursor:crosshair;display:block}
+.cam{width:100%;border-radius:14px;background:#000;aspect-ratio:3/4;object-fit:cover;max-height:55vh}
+.treffer-liste{display:flex;flex-direction:column;gap:2px;max-height:300px;overflow:auto;margin:6px 0 12px}
+.treffer-liste button{display:flex;gap:10px;align-items:center;border:0;background:none;text-align:left;padding:7px 8px;border-radius:10px}
+.treffer-liste button:hover,.treffer-liste button.an{background:var(--pink-h)}
+.treffer-liste small{color:var(--muted);display:block}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);display:flex;flex-direction:column;gap:8px;align-items:center;z-index:60;pointer-events:none}
+.toast{background:#1F1D26;color:#fff;border-radius:12px;padding:10px 16px;font-weight:600;box-shadow:0 8px 24px rgba(0,0,0,.25);max-width:90vw;animation:ein .2s}
+.toast.err{background:var(--err)}
+.toast.ok{background:var(--ok)}
+.fehlerband{margin:0 0 12px;background:#FDE8EC;color:#8E0F27;border-radius:12px;padding:10px 14px;display:flex;gap:10px;align-items:center;justify-content:space-between}
+
+/* Druckausgabe */
+#druck{display:none}
+@media print{
+  body>*:not(#druck){display:none!important}
+  html,body{background:#fff!important;height:auto}
+  #druck{display:block!important}
+  #druck .karte{break-after:page;page-break-after:always;box-shadow:none;border-radius:0}
+  #druck .karte:last-child{break-after:auto;page-break-after:auto}
+  #druck.a4 .bogen{display:grid;grid-template-columns:85.6mm 85.6mm;grid-auto-rows:54mm;gap:4mm 6mm;justify-content:center;break-after:page;page-break-after:always}
+  #druck.a4 .bogen:last-child{break-after:auto;page-break-after:auto}
+  #druck.a4 .karte{break-after:auto;page-break-after:auto;outline:.1mm dashed #bbb}
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-karte" viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="8" cy="11" r="2.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M4.8 16.2c.6-1.6 1.8-2.4 3.2-2.4s2.6.8 3.2 2.4M13.5 10h5M13.5 13.5h3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+  <symbol id="i-welle" viewBox="0 0 64 64"><rect x="8" y="16" width="30" height="40" rx="4" fill="none" stroke="currentColor" stroke-width="3"/><path d="M44 22a14 14 0 0 1 0 20M50 16a22 22 0 0 1 0 32M56 10a30 30 0 0 1 0 44" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></symbol>
+  <symbol id="i-person" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M4 20c1.2-4 4.4-6 8-6s6.8 2 8 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+</svg>
+
+<div id="app">
+  <header id="top">
+    <div class="logo"><img src="logo.png" alt="HeLP"><span>Manager</span><b class="beta hidden" id="betaSchild">Beta</b></div>
+    <nav id="nav" class="hidden">
+      <button data-ansicht="profis"><span class="lbl">Lernprofis</span><i id="zProfis"></i></button>
+      <button data-ansicht="druck"><span class="lbl">Druck</span><i id="zDruck"></i></button>
+      <button data-ansicht="ausgabe"><span class="lbl">Ausgabe</span><i id="zAusgabe"></i></button>
+      <button data-ansicht="blacklist"><span class="lbl">Blacklist</span><i id="zBl"></i></button>
+    </nav>
+    <span class="fill"></span>
+    <span class="stand" id="stand"></span>
+    <button class="btn icon ghost hidden" id="btnLaden" title="Neu laden (aktuellen Stand aus SharePoint holen)">⟳</button>
+    <button class="konto hidden" id="btnKonto"></button>
+  </header>
+  <main id="main">
+    <section class="ansicht" id="vStart"></section>
+    <section class="ansicht" id="vProfis">
+      <div class="zwei" id="profisW">
+        <aside class="panel liste">
+          <div class="liste-kopf">
+            <div class="zeile"><input type="search" class="suche" id="suche" placeholder="🔍 Name, Klasse oder UID" autocomplete="off"><select class="wahl" id="klasse" title="Klasse"></select></div>
+            <div class="chips" id="filter"></div>
+          </div>
+          <div class="liste-info"><label title="Alle angezeigten auswählen"><input type="checkbox" id="alleWahl"> <span id="anzahl"></span></label><span class="zeile"><button class="btn klein hidden" id="wahlDruck">In die Druckliste</button><button class="btn klein prim" id="btnNeu">+ Lernprofi</button></span></div>
+          <div class="eintraege" id="eintraege"></div>
+        </aside>
+        <div class="detail-w" id="detail"></div>
+      </div>
+    </section>
+    <section class="ansicht" id="vDruck">
+      <div class="druck-w">
+        <aside class="panel druck-liste">
+          <div class="optionen">
+            <div class="zeile" style="justify-content:space-between"><b style="font-size:16px">Druckliste</b><span class="zeile"><button class="btn klein" id="druckLeeren">Leeren</button></span></div>
+            <div class="zeile" style="flex-wrap:wrap"><button class="btn klein" id="druckAlleOffen">+ Alle noch nicht gedruckten</button><button class="btn klein" id="druckGenehmigt">+ Genehmigte ohne Ausweis</button></div>
+            <div class="zeile" style="justify-content:space-between;flex-wrap:wrap"><span class="seg" id="format"><button data-format="karte" title="Matica MC310: jede Karte eine Seite im Kartenformat CR80 (85,6 × 54 mm)">Kartendrucker (MC310)</button><button data-format="a4" title="10 Karten auf einem A4-Bogen zum Ausschneiden oder Laminieren">A4-Bogen</button></span><button class="btn klein" id="vorlage">🎨 Kartenvorlage</button></div>
+          </div>
+          <div class="eintraege" id="druckEintraege" style="padding:0"></div>
+          <div class="optionen" style="border-top:1px solid #F1EFF5;border-bottom:0"><button class="btn prim gross" id="btnDrucken">🖨 Drucken</button><span class="hinweis" id="druckTipp"></span></div>
+        </aside>
+        <div class="panel vorschau" id="vorschau"></div>
+      </div>
+    </section>
+    <section class="ansicht" id="vAusgabe">
+      <div class="ausgabe-w">
+        <div class="panel scan-box" id="scanBox">
+          <svg class="welle"><use href="#i-welle"/></svg>
+          <h2>Ausweis ausgeben</h2>
+          <p class="hinweis" style="margin:-8px 0 0;font-size:14px;text-align:center">Karte an den Leser halten – oder UID bzw. Namen eintippen und Enter drücken.</p>
+          <input class="scan-eingabe" id="scan" autocomplete="off" spellcheck="false" placeholder="UID">
+          <div id="scanTreffer" style="width:100%;display:flex;justify-content:center"></div>
+        </div>
+        <aside class="panel protokoll">
+          <h3>Abholbereit <span id="abholZahl"></span></h3>
+          <div class="eintraege" id="abholListe" style="padding:0;flex:1"></div>
+          <h3 style="border-top:1px solid var(--line)">Heute ausgegeben</h3>
+          <div id="protokoll" style="overflow:auto;max-height:34%"></div>
+        </aside>
+      </div>
+    </section>
+    <section class="ansicht" id="vBlacklist">
+      <div class="zwei" id="blW">
+        <aside class="panel liste">
+          <div class="liste-kopf"><div class="zeile"><input type="search" class="suche" id="blSuche" placeholder="🔍 Name" autocomplete="off"><button class="btn prim" id="blNeu">+ Eintrag</button></div></div>
+          <div class="liste-info"><span id="blAnzahl"></span></div>
+          <div class="eintraege" id="blEintraege"></div>
+        </aside>
+        <div class="detail-w" id="blDetail"></div>
+      </div>
+    </section>
+  </main>
+</div>
+<div id="druck"></div>
+<div id="toast"></div>
+
+<script>
+'use strict';
+/* =====================================================================
+   Hilfsfunktionen
+   ===================================================================== */
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const KANAL = document.querySelector('meta[name=help-kanal]')?.content || 'live';
+const BETA = KANAL === 'beta';
+const LS = k => (BETA ? 'beta:' : '') + k;
+const lsLesen = (k, d) => { try { return JSON.parse(localStorage.getItem(LS(k)) ?? 'null') ?? d; } catch { return d; } };
+const lsSchreiben = (k, v) => localStorage.setItem(LS(k), JSON.stringify(v));
+const datum = t => t ? new Date(t).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
+const datumZeit = t => t ? new Date(t).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+const uhr = t => new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+const heute = t => t && new Date(t).toDateString() === new Date().toDateString();
+const initialen = n => String(n || '?').replace(/^[A-ZÄÖÜ]{2,}\d+\S*\s+/, '').replace(/,/g, ' ').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+const normUid = s => String(s || '').trim().replace(/\s+/g, '');
+const warte = ms => new Promise(r => setTimeout(r, ms));
+const sortDe = (a, b) => a.localeCompare(b, 'de', { numeric: true, sensitivity: 'base' });
+
+function toast(text, art = '') {
+  const t = document.createElement('div'); t.className = 'toast ' + art; t.textContent = text;
+  $('#toast').appendChild(t); setTimeout(() => t.remove(), art === 'err' ? 6000 : 3200);
+}
+// Dialog: knoepfe = [[Text, Klasse, Wert | Funktion(dialog) → false hält offen]]
+function dialog(titel, html, knoepfe = [['OK', 'prim', true]], { breit = false, beimOeffnen } = {}) {
+  return new Promise(fertig => {
+    const bg = document.createElement('div'); bg.className = 'dlg-bg';
+    bg.innerHTML = `<div class="dlg${breit ? ' breit' : ''}" role="dialog" aria-modal="true"><h2>${titel}</h2><div class="dlg-inhalt">${html}</div><div class="dlg-knoepfe">${knoepfe.map((k, i) => `<button class="btn ${k[1] || ''}" data-k="${i}">${k[0]}</button>`).join('')}</div></div>`;
+    const zu = wert => { bg.remove(); document.removeEventListener('keydown', taste); bg._zu?.(); fertig(wert); };
+    const taste = e => { if (e.key === 'Escape' && document.body.lastElementChild === bg) zu(null); };
+    bg.addEventListener('click', async e => {
+      if (e.target === bg) return zu(null);
+      const b = e.target.closest('[data-k]'); if (!b) return;
+      const k = knoepfe[+b.dataset.k], w = k[2];
+      if (typeof w === 'function') { b.disabled = true; let r; try { r = await w(bg); } finally { b.disabled = false; } if (r !== false) zu(r === undefined ? true : r); }
+      else zu(w);
+    });
+    document.addEventListener('keydown', taste);
+    bg.schliessen = zu;
+    document.body.appendChild(bg);
+    beimOeffnen?.(bg);
+  });
+}
+const frage = (titel, text, ja = 'Ja', art = 'prim') => dialog(titel, `<p style="margin:4px 0 8px">${text}</p>`, [['Abbrechen', '', false], [ja, art, true]]);
+
+/* =====================================================================
+   Microsoft 365 – gleicher Schlüssel und gleiche Anmeldung wie HeLP Desk
+   (gleicher Browser-Speicher, da HeLP Desk und HeLP Manager unter derselben Adresse liegen)
+   ===================================================================== */
+const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// Anmeldebaustein (msal/) und Rückkehrseite (anmelden.html) von HeLP Desk; beim Bauen gesetzt, sonst die Adresse auf GitHub
+const DESK = document.querySelector('meta[name=help-desk]')?.content || (BETA ? '/help-editor/beta/' : '/help-editor/');
+const M365_MOEGLICH = location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+const SCOPES = { sp: ['Sites.ReadWrite.All'], nutzer: ['User.ReadBasic.All'], ich: ['User.Read'] };
+const M = { cfg: lsLesen('help-m365', null), pca: null, laden: null, konto: null };
+const b64u = s => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)));
+function pruef(s) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(36).toUpperCase().padStart(4, '0').slice(-4); }
+function schluesselLesen(text) {
+  const m = String(text || '').match(/HELP-T1-([A-Za-z0-9_-]+)-([0-9A-Z]{4})(?![A-Za-z0-9_-])/);
+  if (!m) throw new Error('Das ist kein HeLP-Schlüssel – er beginnt mit „HELP-T1-“.');
+  if (pruef(m[1]) !== m[2]) throw new Error('Der Schlüssel ist unvollständig oder enthält einen Tippfehler.');
+  let d; try { d = JSON.parse(unb64u(m[1])); } catch { throw new Error('Der Schlüssel lässt sich nicht lesen.'); }
+  if (!GUID_RE.test(d.c || '') || !GUID_RE.test(d.t || '')) throw new Error('Im Schlüssel fehlen gültige Kennungen.');
+  return { schule: String(d.s || 'Schule').slice(0, 120), client: d.c.toLowerCase(), tenant: d.t.toLowerCase(), schluessel: m[0] };
+}
+function skriptLaden(src) {
+  return new Promise((ok, fehler) => {
+    const s = document.createElement('script'); s.src = src; s.onload = ok;
+    s.onerror = () => { s.remove(); fehler(new Error('Der Anmeldebaustein konnte nicht geladen werden. Bist du online?')); };
+    document.head.appendChild(s);
+  });
+}
+function pcaHolen() {
+  if (!M.cfg) return Promise.reject(new Error('Kein Schlüssel der Schule eingetragen.'));
+  M.laden ??= (async () => {
+    if (!window.msal) await skriptLaden(new URL('msal/msal-browser.min.js', new URL(DESK, location.href)).href);
+    const pca = new msal.PublicClientApplication({
+      auth: { clientId: M.cfg.client, authority: 'https://login.microsoftonline.com/' + M.cfg.tenant, redirectUri: new URL('anmelden.html', new URL(DESK, location.href)).href },
+      cache: { cacheLocation: 'localStorage' },
+    });
+    await pca.initialize();
+    const antwort = await pca.handleRedirectPromise().catch(e => { console.warn('Anmeldung', e); return null; });
+    const konto = antwort?.account || pca.getActiveAccount() || pca.getAllAccounts().find(a => a.tenantId === M.cfg.tenant) || null;
+    if (konto) pca.setActiveAccount(konto);
+    M.konto = konto; M.pca = pca; return pca;
+  })().catch(e => { M.laden = null; throw e; });
+  return M.laden;
+}
+async function anmelden() {
+  const pca = await pcaHolen(), anfrage = { scopes: [...SCOPES.ich, ...SCOPES.sp], prompt: 'select_account' };
+  try { const r = await pca.loginPopup(anfrage); pca.setActiveAccount(r.account); M.konto = r.account; }
+  catch (e) {
+    if (e?.errorCode === 'user_cancelled') return;
+    if (/popup_window_error|empty_window_error/.test(e?.errorCode || '')) { await pca.loginRedirect(anfrage); return; }
+    throw e;
+  }
+}
+async function abmelden() {
+  const pca = M.pca || await pcaHolen().catch(() => null);
+  if (pca) { await pca.clearCache({ account: M.konto || undefined }).catch(e => console.warn(e)); pca.setActiveAccount(null); }
+  M.konto = null;
+}
+async function token(scopes, still = false) {
+  const pca = await pcaHolen(), account = pca.getActiveAccount();
+  if (!account) throw Object.assign(new Error('Bitte zuerst bei Microsoft 365 anmelden.'), { interaktion: true });
+  try { return (await pca.acquireTokenSilent({ scopes, account })).accessToken; }
+  catch (e) {
+    if (e instanceof msal.InteractionRequiredAuthError) {
+      if (still) throw Object.assign(new Error('Microsoft möchte, dass du dich kurz neu anmeldest.'), { interaktion: true });
+      return (await pca.acquireTokenPopup({ scopes, account })).accessToken;
+    }
+    throw e;
+  }
+}
+async function graph(pfad, opt = {}) {
+  const t = await token(opt.scopes || SCOPES.sp, opt.still);
+  const r = await fetch(/^https:/.test(pfad) ? pfad : 'https://graph.microsoft.com/v1.0' + pfad, {
+    method: opt.method || (opt.json ? 'POST' : 'GET'),
+    headers: { Authorization: 'Bearer ' + t, ...(opt.json ? { 'Content-Type': 'application/json' } : {}), ...opt.headers },
+    body: opt.json ? JSON.stringify(opt.json) : opt.body,
+  });
+  if (!r.ok) {
+    let msg = r.statusText; try { msg = (await r.json()).error?.message || msg; } catch { }
+    throw Object.assign(new Error(`Microsoft Graph (${r.status}): ${msg}`), { status: r.status });
+  }
+  return r.status === 204 ? null : (r.headers.get('content-type') || '').includes('json') ? r.json() : r;
+}
+async function graphAlle(pfad, opt) {
+  let r = await graph(pfad, opt), v = r.value || [];
+  while (r['@odata.nextLink']) { r = await graph(r['@odata.nextLink'], opt); v = v.concat(r.value || []); }
+  return v;
+}
+// Höchstens vier Abrufe gleichzeitig (Fotos)
+let reiheAktiv = 0; const reihe = [];
+function eingereiht(fn) {
+  return new Promise(ok => { reihe.push([fn, ok]); weiter(); });
+  function weiter() {
+    while (reiheAktiv < 4 && reihe.length) {
+      const [f, fertig] = reihe.shift(); reiheAktiv++;
+      f().then(fertig, () => fertig(null)).finally(() => { reiheAktiv--; weiter(); });
+    }
+  }
+}
+
+/* =====================================================================
+   Daten – SharePoint-Listen „HeLP Lernprofis“ und „Blacklist“ (wie in der Power App)
+   Spaltennamen werden über die Anzeigenamen der Liste aufgelöst; die bekannten internen
+   Namen aus der Power App sind die Vorgabe.
+   ===================================================================== */
+const SITE_STANDARD = 'https://bbsiiklde.sharepoint.com/sites/HeLP';
+const ORDNER = 'Lernprofi-Ausweise';
+const FELDER_LP = {
+  uid: ['Title', ['UID', 'UID-Karte', 'Titel', 'Title']],
+  name: ['Name', ['Name'], 'person'],
+  klasse: ['Klasse', ['Klasse']],
+  mail: ['Email', ['Email', 'E-Mail']],
+  anzeige: ['AnzeigeName', ['AnzeigeName', 'Anzeigename']],
+  lk: ['HeLPLehrkraft', ['HeLP Lehrkraft', 'HeLP-Lehrkraft'], 'person'],
+  status: ['Status', ['Status']],
+  strike: ['Strike', ['Strike']],
+  bem: ['Bemerkungen', ['Bemerkungen']],
+  gedruckt: ['Ausweisgedruckt', ['Ausweis gedruckt']],
+  ausgegeben: ['AusgegebenAm', ['AusgegebenAm', 'Ausgegeben am']],
+  benachrichtigt: ['BenachrichtigtAm', ['BenachrichtigtAm', 'Benachrichtigt am']],
+  bild: ['test', ['Bild']],
+  ust: ['_x0031_test', ['Unterschrift']],
+};
+const FELDER_BL = {
+  titel: ['Title', ['Titel', 'Title']],
+  name: ['NameBlackList', ['NameBlackList', 'Name'], 'person'],
+  grund: ['Begr_x00fc_ndung', ['Begründung']],
+};
+const D = {
+  demo: false, site: null, listen: {}, F: {}, FB: {}, profis: [], bl: [], nutzer: new Map(), nachMail: new Map(), ich: null,
+  stati: ['Offen', 'Genehmigt', 'Abgelehnt'], stand: 0, status: '', fehler: '',
+};
+const S = {
+  ansicht: lsLesen('mgr-ansicht', 'profis'), sel: null, filter: 'alle', klasse: '', suche: '', wahl: new Set(),
+  queue: lsLesen('mgr-druckliste', []), format: lsLesen('mgr-format', 'karte'), entwurf: {}, blSel: null, blSuche: '',
+  protokoll: lsLesen('mgr-protokoll', []).filter(x => heute(x.t)), scan: null,
+};
+const queueSpeichern = () => { lsSchreiben('mgr-druckliste', S.queue); zaehler(); };
+
+// Spalten auflösen: interner Name, wenn es ihn gibt, sonst über den Anzeigenamen
+function spaltenAufloesen(def, spalten) {
+  const F = {};
+  for (const [k, [intern, anzeigen, art]] of Object.entries(def)) {
+    let c = spalten.find(s => s.name === intern) || spalten.find(s => anzeigen.some(a => (s.displayName || '').toLowerCase() === a.toLowerCase()));
+    if (!c && !spalten.length) c = { name: intern };
+    if (c) F[k] = { name: c.name, person: art === 'person', choices: c.choice?.choices || null };
+  }
+  return F;
+}
+const lesefeld = f => f.person ? f.name + 'LookupId' : f.name;
+function fieldsZuSP(F, felder) {
+  const o = {};
+  for (const [k, v] of Object.entries(felder)) {
+    const f = F[k]; if (!f) continue;
+    o[lesefeld(f)] = v === '' || v == null ? null : v;
+  }
+  return o;
+}
+function profiAus(it) {
+  const f = it.fields || {}, F = D.F, w = k => F[k] ? f[lesefeld(F[k])] : undefined;
+  const nameId = w('name') != null ? String(w('name')) : '', n = D.nutzer.get(nameId);
+  return {
+    id: String(it.id), uid: normUid(w('uid')), nameId, name: String(w('anzeige') || n?.name || 'Ohne Namen').trim(),
+    mail: String(w('mail') || n?.mail || '').trim().toLowerCase(), klasse: String(w('klasse') || '').trim(),
+    lk: w('lk') != null ? String(w('lk')) : '', status: String(w('status') || ''), strike: String(w('strike') || ''), bem: String(w('bem') || ''),
+    gedruckt: !!w('gedruckt'), ausgegeben: w('ausgegeben') || '', benachrichtigt: w('benachrichtigt') || '',
+    bildRef: w('bild') || '', ustRef: w('ust') || '', erstellt: it.createdDateTime || '', von: it.createdBy?.user?.displayName || '',
+  };
+}
+function blAus(it) {
+  const f = it.fields || {}, F = D.FB, w = k => F[k] ? f[lesefeld(F[k])] : undefined;
+  const nameId = w('name') != null ? String(w('name')) : '', n = D.nutzer.get(nameId);
+  return { id: String(it.id), nameId, titel: String(w('titel') || ''), name: String(n?.name || w('titel') || 'Ohne Namen'), mail: n?.mail || '', grund: String(w('grund') || ''), erstellt: it.createdDateTime || '', von: it.createdBy?.user?.displayName || '' };
+}
+// Wo steht der Ausweis? neu → gedruckt → abholbereit (UID eingelesen) → ausgegeben
+function zustand(p) {
+  if (p.uid && p.ausgegeben) return ['ausgegeben', 'ausgegeben'];
+  if (p.uid) return ['abholbereit', 'abholbereit'];
+  if (p.status === 'Abgelehnt') return ['abgelehnt', 'abgelehnt'];
+  if (p.gedruckt) return ['gedruckt', 'UID fehlt'];
+  return ['neu', 'zu drucken'];
+}
+const aufBlacklist = p => D.bl.find(b => (b.nameId && b.nameId === p.nameId) || (b.mail && p.mail && b.mail === p.mail) || (!b.nameId && b.titel && b.titel.toLowerCase().includes(p.name.toLowerCase())));
+
+const api = {
+  async laden() {
+    if (D.demo) return demoLaden();
+    const cfgLp = (() => { try { return JSON.parse(localStorage.getItem(LS('help-lernprofis')) || '{}'); } catch { return {}; } })();
+    let url; try { url = new URL(lsLesen('mgr-site', null) || cfgLp.site || SITE_STANDARD); } catch { throw new Error('Die Adresse der SharePoint-Seite ist ungültig.'); }
+    const site = await graph(`/sites/${url.hostname}:${url.pathname.replace(/\/+$/, '') || '/'}?$select=id,webUrl,displayName`);
+    const listen = await graphAlle(`/sites/${site.id}/lists?$select=id,displayName,webUrl,system&$top=200`);
+    const lp = listen.find(l => l.displayName === 'HeLP Lernprofis'), bl = listen.find(l => /^blacklist$/i.test(l.displayName));
+    let nu = listen.find(l => /\/_catalogs\/users\/?$/i.test(l.webUrl || '')) || listen.find(l => /^(User Information List|Benutzerinformationsliste)$/i.test(l.displayName));
+    if (!nu) nu = await graph(`/sites/${site.id}/lists/${encodeURIComponent('User Information List')}?$select=id`).catch(() => null);
+    if (!lp) throw new Error(`Auf der SharePoint-Seite „${site.displayName || url.href}“ gibt es die Liste „HeLP Lernprofis“ nicht.`);
+    D.site = site; D.listen = { lp: lp.id, bl: bl?.id || '', nutzer: nu?.id || '' };
+    const b = `/sites/${site.id}/lists/`;
+    const [spLp, spBl, nutzer] = await Promise.all([
+      graph(`${b}${lp.id}/columns?$select=name,displayName,choice`).then(r => r.value || []).catch(() => []),
+      bl ? graph(`${b}${bl.id}/columns?$select=name,displayName,choice`).then(r => r.value || []).catch(() => []) : [],
+      nu ? graphAlle(`${b}${nu.id}/items?$top=999&$expand=fields($select=Title,EMail)`).catch(e => { console.warn('Benutzerliste', e); return []; }) : [],
+    ]);
+    D.F = spaltenAufloesen(FELDER_LP, spLp); D.FB = spaltenAufloesen(FELDER_BL, spBl);
+    D.stati = D.F.status?.choices || D.stati;
+    D.nutzer = new Map(nutzer.map(n => [String(n.id), { name: n.fields?.Title || '', mail: String(n.fields?.EMail || '').toLowerCase() }]));
+    D.nachMail = new Map([...D.nutzer].filter(([, n]) => n.mail).map(([id, n]) => [n.mail, id]));
+    const ich = String(M.konto?.username || '').toLowerCase();
+    D.ich = ich ? D.nachMail.get(ich) || null : null;
+    const sel = Object.values(D.F).map(lesefeld).join(','), selB = Object.values(D.FB).map(lesefeld).join(',');
+    const [items, blItems] = await Promise.all([
+      graphAlle(`${b}${lp.id}/items?$top=999&$select=id,createdDateTime,createdBy&$expand=fields($select=${sel})`),
+      bl ? graphAlle(`${b}${bl.id}/items?$top=999&$select=id,createdDateTime,createdBy&$expand=fields($select=${selB})`) : [],
+    ]);
+    const fehlend = [...new Set(items.flatMap(it => [it.fields?.[lesefeld(D.F.lk || { name: '' })], it.fields?.[lesefeld(D.F.name || { name: '' })]]).filter(id => id != null && !D.nutzer.has(String(id))).map(String))];
+    if (fehlend.length && nu) await Promise.all(fehlend.slice(0, 300).map(id => eingereiht(() => graph(`${b}${nu.id}/items/${id}?$expand=fields($select=Title,EMail)`)
+      .then(n => D.nutzer.set(id, { name: n.fields?.Title || '', mail: String(n.fields?.EMail || '').toLowerCase() })))));
+    if (fehlend.length) D.nachMail = new Map([...D.nutzer].filter(([, n]) => n.mail).map(([id, n]) => [n.mail, id]));
+    D.profis = items.map(profiAus).sort((a, c) => sortDe(a.name, c.name));
+    D.bl = blItems.map(blAus).sort((a, c) => sortDe(a.name, c.name));
+  },
+  async setzen(p, felder) {
+    if (!D.demo) {
+      const json = fieldsZuSP(D.F, felder);
+      if (Object.keys(json).length) await graph(`/sites/${D.site.id}/lists/${D.listen.lp}/items/${p.id}/fields`, { method: 'PATCH', json });
+    }
+    Object.assign(p, felder);
+  },
+  async anlegen(felder) {
+    if (D.demo) { const p = { id: String(Date.now()), uid: '', nameId: '', name: '', mail: '', klasse: '', lk: '', status: 'Offen', strike: '', bem: '', gedruckt: false, ausgegeben: '', benachrichtigt: '', bildRef: '', ustRef: '', erstellt: new Date().toISOString(), von: 'Demo', ...felder }; D.profis.push(p); return p; }
+    const it = await graph(`/sites/${D.site.id}/lists/${D.listen.lp}/items`, { json: { fields: fieldsZuSP(D.F, felder) } });
+    const p = profiAus(it); D.profis.push(p); return p;
+  },
+  async loeschen(p) {
+    if (!D.demo) await graph(`/sites/${D.site.id}/lists/${D.listen.lp}/items/${p.id}`, { method: 'DELETE' });
+    D.profis = D.profis.filter(x => x !== p);
+  },
+  async blAnlegen(felder) {
+    if (D.demo) { const e = { id: String(Date.now()), nameId: felder.name || '', titel: felder.titel, name: felder.titel, mail: felder.mail || '', grund: felder.grund || '', erstellt: new Date().toISOString(), von: 'Demo' }; D.bl.push(e); return e; }
+    if (!D.listen.bl) throw new Error('Auf der SharePoint-Seite gibt es keine Liste „Blacklist“.');
+    const { mail, ...rest } = felder;
+    const it = await graph(`/sites/${D.site.id}/lists/${D.listen.bl}/items`, { json: { fields: fieldsZuSP(D.FB, rest) } });
+    const e = blAus(it); if (!e.mail) e.mail = mail || ''; D.bl.push(e); return e;
+  },
+  async blSetzen(e, felder) {
+    if (!D.demo) await graph(`/sites/${D.site.id}/lists/${D.listen.bl}/items/${e.id}/fields`, { method: 'PATCH', json: fieldsZuSP(D.FB, felder) });
+    Object.assign(e, felder);
+  },
+  async blLoeschen(e) {
+    if (!D.demo) await graph(`/sites/${D.site.id}/lists/${D.listen.bl}/items/${e.id}`, { method: 'DELETE' });
+    D.bl = D.bl.filter(x => x !== e);
+  },
+  // Dateien in der Dokumentbibliothek der HeLP-Seite (Ordner „Lernprofi-Ausweise“)
+  dateiPfad: rel => `/sites/${D.site.id}/drive/root:/${[ORDNER, ...rel.split('/')].map(encodeURIComponent).join('/')}`,
+  async dateiLaden(rel) {
+    if (D.demo) return demoDateien.get(rel) || null;
+    try {
+      const it = await graph(api.dateiPfad(rel) + '?select=id,@microsoft.graph.downloadUrl');
+      const u = it['@microsoft.graph.downloadUrl']; if (!u) return null;
+      const r = await fetch(u); if (!r.ok) return null;
+      return URL.createObjectURL(await r.blob());
+    } catch (e) { if (e.status !== 404) console.warn('Datei', rel, e); return null; }
+  },
+  async dateiSpeichern(rel, blob) {
+    if (D.demo) { demoDateien.set(rel, URL.createObjectURL(blob)); return; }
+    await graph(api.dateiPfad(rel) + ':/content', { method: 'PUT', body: blob, headers: { 'Content-Type': blob.type || 'application/octet-stream' } });
+  },
+  async dateiLoeschen(rel) {
+    if (D.demo) { demoDateien.delete(rel); return; }
+    try { await graph(api.dateiPfad(rel), { method: 'DELETE' }); } catch (e) { if (e.status !== 404) throw e; }
+  },
+  // Bild aus einer Bildspalte der Power App (Unterschrift, Bild) – wird über den Freigabelink gelesen, wenn möglich
+  async spaltenBild(ref) {
+    if (D.demo || !ref) return null;
+    let o; try { o = typeof ref === 'string' ? JSON.parse(ref) : ref; } catch { return null; }
+    const url = o.serverUrl && o.serverRelativeUrl ? o.serverUrl + o.serverRelativeUrl : o.Url || o.url || '';
+    if (!url) return null;
+    try {
+      const it = await graph(`/shares/u!${b64u(url)}/driveItem?select=id,@microsoft.graph.downloadUrl`, { still: true });
+      const r = await fetch(it['@microsoft.graph.downloadUrl']); if (!r.ok) return null;
+      return URL.createObjectURL(await r.blob());
+    } catch (e) { console.warn('Bildspalte', e); return null; }
+  },
+  async o365Foto(mail, gross) {
+    if (D.demo || !mail) return null;
+    return eingereiht(() => graph(`/users/${encodeURIComponent(mail)}/${gross ? 'photo' : 'photos/120x120'}/$value`, { scopes: SCOPES.nutzer, still: true }).then(r => r.blob()).then(b => URL.createObjectURL(b)));
+  },
+  async profil(mail) {
+    if (D.demo) { const p = D.profis.find(x => x.mail === mail); const [v, ...n] = (p?.name || '').split(' '); return { vorname: p?.demoOhneVorname ? '' : v, nachname: n.join(' '), anzeige: p?.name || '' }; }
+    const u = await graph(`/users/${encodeURIComponent(mail)}?$select=displayName,givenName,surname`, { scopes: SCOPES.nutzer, still: true });
+    return { vorname: (u.givenName || '').trim(), nachname: (u.surname || '').trim(), anzeige: u.displayName || '' };
+  },
+  async nutzerSuchen(text) {
+    const q = text.trim(); if (q.length < 2) return [];
+    if (D.demo) return demoVerzeichnis.filter(u => u.name.toLowerCase().includes(q.toLowerCase())).slice(0, 12);
+    const s = q.replace(/'/g, "''");
+    const r = await graph(`/users?$filter=${encodeURIComponent(`startswith(displayName,'${s}') or startswith(givenName,'${s}') or startswith(surname,'${s}') or startswith(mail,'${s}')`)}&$select=id,displayName,mail,userPrincipalName&$top=15`, { scopes: SCOPES.nutzer });
+    return (r.value || []).map(u => ({ name: u.displayName || '', mail: String(u.mail || u.userPrincipalName || '').toLowerCase() })).filter(u => u.mail);
+  },
+};
+
+/* =====================================================================
+   Bilder: Foto (eigenes > Office 365 > Bildspalte), Unterschrift (eigene > Bildspalte), Kartenvorlage
+   ===================================================================== */
+const BILD = new Map();
+const bildCache = (k, fn) => { if (!BILD.has(k)) BILD.set(k, fn().catch(() => null)); return BILD.get(k); };
+const bildVergessen = k => BILD.delete(k);
+const fotoKlein = p => bildCache('o365k:' + p.mail, () => api.o365Foto(p.mail, false));
+const fotoKarte = p => bildCache('kfoto:' + p.id, async () => await api.dateiLaden(`Fotos/${p.id}.jpg`) || await api.o365Foto(p.mail, true) || await api.spaltenBild(p.bildRef));
+const eigenesFoto = p => bildCache('efoto:' + p.id, () => api.dateiLaden(`Fotos/${p.id}.jpg`));
+const unterschrift = p => bildCache('ust:' + p.id, async () => await api.dateiLaden(`Unterschriften/${p.id}.png`) || await api.spaltenBild(p.ustRef));
+// Standardbilder liegen bei der App (Schulgebäude, BBS-Logo); eine Vorlage in SharePoint geht vor
+const VORLAGE_DATEI = { hintergrund: 'karte-hintergrund.jpg', schullogo: 'schullogo.png' };
+const vorlageBild = k => bildCache('vorlage:' + k, async () => await api.dateiLaden(`Vorlage/${k}.png`) || VORLAGE_DATEI[k]);
+const profilCache = new Map();
+const profil = p => { if (!profilCache.has(p.mail)) profilCache.set(p.mail, (p.mail ? api.profil(p.mail) : Promise.resolve(null)).catch(() => null)); return profilCache.get(p.mail); };
+
+function fotoHtml(p, klasse = '') { return `<span class="foto ${klasse}" data-foto="${esc(p.id)}">${esc(initialen(p.name))}</span>`; }
+const fotoBeob = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { fotoBeob.unobserve(e.target); fotoSetzen(e.target); } }), { rootMargin: '300px' }) : null;
+function fotoSetzen(el) {
+  const p = D.profis.find(x => x.id === el.dataset.foto); if (!p) return;
+  const gross = el.dataset.gross != null;
+  (gross ? fotoKarte(p) : fotoKlein(p))
+    .then(u => { if (u && el.isConnected) { el.style.backgroundImage = `url("${u}")`; el.classList.add('bild'); } });
+}
+const fotosBeobachten = root => $$('.foto[data-foto]', root).forEach(el => fotoBeob ? fotoBeob.observe(el) : fotoSetzen(el));
+
+/* =====================================================================
+   Kartenvorlage (für alle Kolleg:innen gleich – liegt in SharePoint unter Lernprofi-Ausweise/Vorlage)
+   ===================================================================== */
+const VORLAGE_STANDARD = { titel: 'LERNPROFIAUSWEIS', farbe: '#FE0176', lkZeigen: true };
+let VORLAGE = { ...VORLAGE_STANDARD, ...lsLesen('mgr-vorlage', {}) };
+async function vorlageLaden() {
+  if (D.demo) return;
+  try {
+    const u = await api.dateiLaden('Vorlage/vorlage.json'); if (!u) return;
+    VORLAGE = { ...VORLAGE_STANDARD, ...await (await fetch(u)).json() }; lsSchreiben('mgr-vorlage', VORLAGE);
+  } catch (e) { console.warn('Vorlage', e); }
+}
+async function kartenDaten(p, eintrag = {}) {
+  const [pr, foto, ust, bg, schule] = await Promise.all([profil(p), fotoKarte(p), unterschrift(p), vorlageBild('hintergrund'), vorlageBild('schullogo')]);
+  const ausO365 = pr?.vorname ? `${pr.vorname.split(/\s+/)[0]} ${pr.nachname}`.trim() : '';
+  return { p, name: eintrag.name || ausO365 || p.name, ohneVorname: !!pr && !pr.vorname, foto, ust, bg, schule, lk: D.nutzer.get(p.lk)?.name || '' };
+}
+function karteHtml(k) {
+  const p = k.p;
+  return `<div class="karte" style="--kf:${esc(VORLAGE.farbe)}">
+    ${k.bg ? `<img class="k-bg" src="${k.bg}" alt="">` : `<svg class="k-deko" viewBox="0 0 856 540" preserveAspectRatio="none"><path d="M856 0v150C760 120 700 40 690 0z" fill="${esc(VORLAGE.farbe)}" opacity=".08"/><path d="M0 540h300C250 500 120 470 0 480z" fill="${esc(VORLAGE.farbe)}" opacity=".06"/></svg><div class="k-band"></div>`}
+    <img class="k-logo" src="logo.png" alt="">
+    <div class="k-foto">${k.foto ? `<img src="${k.foto}" alt="">` : esc(initialen(k.name))}</div>
+    <div class="k-titel">${esc(VORLAGE.titel)}</div>
+    <div class="k-z" style="top:16.4mm"><span>Name:</span><b>${esc(k.name)}</b></div>
+    <div class="k-z" style="top:26.2mm"><span>Klasse:</span><b>${esc(p.klasse || '')}</b></div>
+    ${VORLAGE.lkZeigen && k.lk ? `<div class="k-z k-lk" style="top:36.6mm"><span>HeLP Lehrkraft:</span><b>${esc(k.lk)}</b></div>` : ''}
+    <div class="k-ust">${k.ust ? `<img src="${k.ust}" alt="">` : ''}</div>
+    <div class="k-schule">${k.schule ? `<img src="${k.schule}" alt="">` : ''}</div>
+  </div>`;
+}
+
+/* =====================================================================
+   Oberfläche
+   ===================================================================== */
+function zaehler() {
+  const offen = D.profis.filter(p => zustand(p)[0] === 'abholbereit').length;
+  $('#zProfis').textContent = D.profis.length || '';
+  $('#zDruck').textContent = S.queue.length || ''; $('#zDruck').className = S.queue.length ? 'pink' : '';
+  $('#zAusgabe').textContent = offen || ''; $('#zAusgabe').className = offen ? 'heiss' : '';
+  $('#zBl').textContent = D.bl.length || '';
+  $('#stand').textContent = D.status === 'laden' ? '⟳ wird geladen …' : D.demo ? 'Demo – nichts wird gespeichert' : D.stand ? 'Stand ' + uhr(D.stand) : '';
+}
+function ansicht(a) {
+  if (!M.konto && !D.demo) a = 'start';
+  if (S.ansicht !== a && a !== 'start' && !entwurfVerwerfenOk()) return;
+  S.ansicht = a; if (a !== 'start') lsSchreiben('mgr-ansicht', a);
+  const ids = { start: 'vStart', profis: 'vProfis', druck: 'vDruck', ausgabe: 'vAusgabe', blacklist: 'vBlacklist' };
+  $$('.ansicht').forEach(v => v.classList.toggle('an', v.id === ids[a]));
+  $$('#nav button').forEach(b => b.classList.toggle('an', b.dataset.ansicht === a));
+  $('#nav').classList.toggle('hidden', a === 'start'); $('#btnLaden').classList.toggle('hidden', a === 'start');
+  kopf();
+  if (a === 'start') startZeigen();
+  if (a === 'profis') { profisListe(); profiDetail(); }
+  if (a === 'druck') druckZeigen();
+  if (a === 'ausgabe') { ausgabeZeigen(); setTimeout(() => $('#scan').focus(), 30); }
+  if (a === 'blacklist') { blListe(); blDetail(); }
+  zaehler();
+}
+function kopf() {
+  const k = $('#btnKonto');
+  k.classList.toggle('hidden', !(M.konto || D.demo));
+  if (D.demo) { k.innerHTML = '<span class="av">D</span><span>Demo beenden</span>'; return; }
+  if (M.konto) k.innerHTML = `<span class="av">${esc(initialen(M.konto.name || M.konto.username))}</span><span>${esc(M.konto.name || M.konto.username)}</span>`;
+}
+async function neuLaden() {
+  D.status = 'laden'; D.fehler = ''; zaehler(); if (!D.profis.length) ansicht(S.ansicht === 'start' ? 'profis' : S.ansicht);
+  try { await api.laden(); D.status = 'ok'; D.stand = Date.now(); vorlageLaden(); }
+  catch (e) {
+    D.status = 'fehler';
+    D.fehler = e?.status === 403 || e?.status === 401 ? 'Kein Zugriff auf die SharePoint-Listen. Prüfe, ob du zur HeLP-Seite gehörst (Gruppe „HeLP Lehrkräfte“).' : e?.status === 404 ? 'Die SharePoint-Seite wurde nicht gefunden.' : (e?.message || String(e));
+  }
+  if (S.sel && !D.profis.some(p => p.id === S.sel)) S.sel = null;
+  S.queue = S.queue.filter(q => D.demo || D.status !== 'ok' || D.profis.some(p => p.id === q.id)); queueSpeichern();
+  ansicht(S.ansicht === 'start' ? 'profis' : S.ansicht);
+}
+const fehlerBand = () => D.fehler ? `<div class="fehlerband"><span>⚠ ${esc(D.fehler)}</span><button class="btn klein" data-a="laden">Erneut versuchen</button></div>` : '';
+
+/* ---------------------------------------------------------------- Start / Anmeldung */
+function startZeigen() {
+  const v = $('#vStart');
+  const ohneSchluessel = !M.cfg;
+  v.innerHTML = `<div class="start"><div class="panel start-box">
+    <img src="logo.png" alt="HeLP"><h1>HeLP <span>Manager</span></h1>
+    <p>Lernprofis erfassen, Lernprofi-Ausweise drucken und ausgeben, Blacklist pflegen – mit denselben SharePoint-Listen wie bisher.</p>
+    ${!M365_MOEGLICH ? '<p class="hinweis err">Die Anmeldung funktioniert nur über die Web-Adresse (https), nicht als einzelne Datei.</p>'
+      : ohneSchluessel ? `<p style="margin-bottom:8px">Gib den <b>Schlüssel der Schule</b> ein (derselbe wie in HeLP Desk). Ist HeLP Desk in diesem Browser schon verbunden, ist er automatisch da.</p>
+        <input class="feld" id="schluessel" placeholder="HELP-T1-…" autocomplete="off" spellcheck="false"><p class="hinweis err" id="schlFehler"></p>
+        <div class="knopfreihe"><button class="btn prim gross" data-a="schluessel">Verbinden</button></div>`
+      : `<div class="knopfreihe"><button class="btn prim gross" data-a="anmelden">Mit dem Schulkonto anmelden</button></div><p class="hinweis" style="margin-top:12px">${esc(M.cfg.schule)} · Anmeldung wie in HeLP Desk</p>`}
+    <div class="knopfreihe" style="margin-top:18px"><button class="btn ghost" data-a="demo">Ohne Anmeldung als Demo ansehen</button></div>
+  </div></div>`;
+}
+
+/* ---------------------------------------------------------------- Lernprofis: Liste */
+const FILTER = [['alle', 'Alle'], ['neu', 'Zu drucken'], ['gedruckt', 'UID fehlt'], ['abholbereit', 'Abholbereit'], ['ausgegeben', 'Ausgegeben'], ['offen', 'Status offen'], ['bl', 'Blacklist']];
+function passt(p, f) {
+  if (f === 'alle') return true;
+  if (f === 'offen') return p.status === 'Offen' || !p.status;
+  if (f === 'bl') return !!aufBlacklist(p);
+  return zustand(p)[0] === f;
+}
+function gefiltert() {
+  const s = S.suche.trim().toLowerCase();
+  return D.profis.filter(p => passt(p, S.filter) && (!S.klasse || p.klasse === S.klasse)
+    && (!s || p.name.toLowerCase().includes(s) || p.klasse.toLowerCase().includes(s) || p.uid.toLowerCase().includes(s) || p.mail.includes(s)));
+}
+function profisListe() {
+  const klassen = [...new Set(D.profis.map(p => p.klasse).filter(Boolean))].sort(sortDe);
+  $('#klasse').innerHTML = '<option value="">Alle Klassen</option>' + klassen.map(k => `<option${k === S.klasse ? ' selected' : ''}>${esc(k)}</option>`).join('');
+  $('#filter').innerHTML = FILTER.map(([k, t]) => `<button class="chip${S.filter === k ? ' an' : ''}" data-filter="${k}">${t} <b>${D.profis.filter(p => passt(p, k) && (!S.klasse || p.klasse === S.klasse)).length}</b></button>`).join('');
+  const liste = gefiltert();
+  for (const id of S.wahl) if (!D.profis.some(p => p.id === id)) S.wahl.delete(id);
+  $('#anzahl').textContent = D.status === 'laden' && !D.profis.length ? '' : `${liste.length} Lernprofi${liste.length === 1 ? '' : 's'}${S.wahl.size ? ` · ${S.wahl.size} ausgewählt` : ''}`;
+  $('#alleWahl').checked = liste.length > 0 && liste.every(p => S.wahl.has(p.id));
+  $('#wahlDruck').classList.toggle('hidden', !S.wahl.size);
+  $('#wahlDruck').textContent = `${S.wahl.size} in die Druckliste`;
+  $('#eintraege').innerHTML = D.status === 'laden' && !D.profis.length ? '<div class="lade">Lernprofis werden geladen …</div>' : liste.map(p => {
+    const [z, zt] = zustand(p), bl = aufBlacklist(p);
+    return `<div class="eintrag${p.id === S.sel ? ' an' : ''}" data-profi="${esc(p.id)}" role="button" tabindex="0">
+      <input type="checkbox" data-wahl="${esc(p.id)}"${S.wahl.has(p.id) ? ' checked' : ''} title="Auswählen (z. B. zum Drucken)">${fotoHtml(p)}
+      <span class="ename"><b>${bl ? '<span class="bl-mark" title="Auf der Blacklist">⚡</span> ' : ''}${esc(p.name)}</b><small><span class="st st-${esc(p.status)}" title="Status: ${esc(p.status || '–')}"></span>${esc(p.klasse || '–')}${p.uid ? ` · <span style="font-family:ui-monospace,monospace">${esc(p.uid)}</span>` : ''}</small></span>
+      <span class="zustand z-${z}">${zt}</span></div>`;
+  }).join('') || (D.profis.length ? '<div class="lade">Keine Treffer.</div>' : '');
+  fotosBeobachten($('#eintraege'));
+}
+
+/* ---------------------------------------------------------------- Lernprofis: Detail */
+const aktProfi = () => D.profis.find(p => p.id === S.sel);
+const entwurfGeaendert = p => p && Object.entries(S.entwurf).some(([k, v]) => (k === 'uid' ? normUid(v) : v) !== (p[k] ?? ''));
+function entwurfVerwerfenOk() {
+  const p = aktProfi();
+  if (!entwurfGeaendert(p)) { S.entwurf = {}; return true; }
+  if (!confirm('Die Änderungen an „' + p.name + '“ sind noch nicht gespeichert. Verwerfen?')) return false;
+  S.entwurf = {}; return true;
+}
+function profiDetail() {
+  const d = $('#detail'), p = aktProfi();
+  $('#profisW').classList.toggle('detail', !!p);
+  if (!p) {
+    d.innerHTML = fehlerBand() + (D.status === 'laden' ? '' : `<div class="panel leer-hinweis"><svg><use href="#i-karte"/></svg><b>Lernprofi wählen</b>Links einen Lernprofi anklicken – oder mehrere ankreuzen und gemeinsam in die Druckliste legen.<div class="knopfreihe"><button class="btn prim" data-a="neu">+ Neuen Lernprofi anlegen</button><button class="btn" data-a="zurAusgabe">Ausweise ausgeben</button></div></div>`);
+    return;
+  }
+  const e = S.entwurf, w = k => k in e ? e[k] : p[k];
+  const [z] = zustand(p), bl = aufBlacklist(p), inQueue = S.queue.some(q => q.id === p.id);
+  const lkOpt = lehrkraefte(p.lk);
+  const uidNeu = normUid(w('uid')) !== p.uid;
+  const schritt = (ok, jetzt, nr, titel, text, akt = '') => `<div class="schritt${ok ? ' ok' : jetzt ? ' jetzt' : ''}"><span class="nr">${ok ? '✓' : nr}</span><div><b>${titel}</b><small>${text}</small></div><div>${akt}</div></div>`;
+  d.innerHTML = `${fehlerBand()}<button class="btn ghost klein" data-a="liste" style="margin-bottom:8px">‹ Alle Lernprofis</button>
+    <section class="panel held">${fotoHtml(p).replace('class="foto ', 'data-gross class="foto ')}
+      <div><h2>${esc(p.name)}</h2><div class="held-chips"><span class="pille">${esc(p.klasse || 'ohne Klasse')}</span>
+        <span class="pille" title="Status (wird über die Genehmigung gesetzt)" style="${p.status === 'Genehmigt' ? 'background:var(--pink-h);color:var(--pink)' : p.status === 'Abgelehnt' ? 'background:#FDE8EC;color:var(--err)' : ''}">${esc(p.status || 'kein Status')}</span>
+        ${p.strike ? `<span class="pille" style="background:#FFF3DF;color:#B06800">${esc(p.strike)}</span>` : ''}
+        <span class="zustand z-${z}">${zustand(p)[1]}</span></div>
+        <div class="hinweis" style="margin-top:6px">${esc(p.mail || 'keine E-Mail-Adresse')}${p.erstellt ? ` · angelegt ${datum(p.erstellt)}${p.von ? ' von ' + esc(p.von) : ''}` : ''}</div></div>
+      <div class="held-akt"><button class="btn${inQueue ? '' : ' prim'}" data-a="queue">${inQueue ? '✓ In der Druckliste' : '🖨 In die Druckliste'}</button><button class="btn gefahr" data-a="loeschen">Löschen</button></div>
+    </section>
+    ${bl ? `<div class="warnung rot"><span style="font-size:20px">⚡</span><div><b>Steht auf der Blacklist – bitte Rücksprache halten!</b>${esc(bl.grund || 'Ohne Begründung')}${bl.von ? ` <span class="hinweis">(${esc(bl.von)}, ${datum(bl.erstellt)})</span>` : ''}</div></div>` : ''}
+    <div id="vornameWarnung"></div>
+    <div class="raster">
+      <section class="panel kasten"><h3>Ausweis</h3>
+        <div class="ablauf">
+          ${schritt(p.gedruckt, z === 'neu', 1, 'Karte gedruckt', p.gedruckt ? 'ist gedruckt' : 'noch nicht gedruckt', `<label class="zeile hinweis" style="cursor:pointer"><input type="checkbox" data-a="gedruckt"${p.gedruckt ? ' checked' : ''} style="accent-color:var(--pink);width:17px;height:17px"> gedruckt</label>`)}
+          ${schritt(!!p.uid, z === 'gedruckt', 2, 'Karte eingelesen (UID)', p.uid ? 'Karte ist zugeordnet' : 'Karte an den Leser halten und speichern')}
+        </div>
+        <div class="feldz"><div class="uid-zeile" id="uidZeile"><input class="feld${uidNeu ? ' geaendert' : ''}" data-f="uid" value="${esc(w('uid'))}" placeholder="UID der RFID-Karte" autocomplete="off" spellcheck="false"><button class="btn" data-a="einlesen" title="Feld leeren und auf die Karte warten – der Leser tippt die UID ein">📶 Einlesen</button></div>
+          <span class="hinweis${uidNeu ? ' warn' : ''}" id="uidHinweis">${uidNeu ? '● noch nicht gespeichert – Enter oder „Speichern“' : 'Der Kartenleser tippt die UID ein; mit Enter wird sie gespeichert.'}</span></div>
+        <div class="ablauf">
+          ${schritt(!!p.benachrichtigt, false, 3, 'Benachrichtigt', p.benachrichtigt ? datumZeit(p.benachrichtigt) : 'geschieht automatisch, sobald die Karte eingelesen ist')}
+          ${schritt(!!p.ausgegeben, z === 'abholbereit', 4, 'Ausgegeben', p.ausgegeben ? datumZeit(p.ausgegeben) : p.uid ? 'abholbereit' : '–', p.uid ? (p.ausgegeben ? '<button class="btn klein" data-a="zuruecknehmen">Zurücknehmen</button>' : '<button class="btn klein gruen" data-a="ausgeben">Ausgeben</button>') : '')}
+        </div>
+        <div class="knopfreihe"><button class="btn klein gefahr" data-a="ersatz"${p.uid || p.gedruckt ? '' : ' disabled'} title="Für eine verlorene oder defekte Karte: UID, gedruckt, benachrichtigt und ausgegeben werden zurückgesetzt">↺ Ersatzausweis</button></div>
+      </section>
+      <section class="panel kasten"><h3>Angaben</h3>
+        <label class="feldz"><span>Klasse</span><input class="feld${w('klasse') !== p.klasse ? ' geaendert' : ''}" data-f="klasse" value="${esc(w('klasse'))}" placeholder="z. B. BFS24a" list="klassenListe"></label>
+        <datalist id="klassenListe">${[...new Set(D.profis.map(x => x.klasse).filter(Boolean))].sort(sortDe).map(k => `<option value="${esc(k)}">`).join('')}</datalist>
+        <label class="feldz"><span>HeLP-Lehrkraft</span><select class="feld${w('lk') !== p.lk ? ' geaendert' : ''}" data-f="lk"><option value="">–</option>${lkOpt.map(([id, n]) => `<option value="${esc(id)}"${id === w('lk') ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+        <label class="feldz"><span>Bemerkungen <small class="hinweis">(für Kolleg:innen sichtbar)</small></span><textarea class="feld${w('bem') !== p.bem ? ' geaendert' : ''}" data-f="bem" placeholder="z. B. Absprachen">${esc(w('bem'))}</textarea></label>
+      </section>
+      <section class="panel kasten"><h3>Unterschrift</h3>
+        <div class="bildfeld" id="ustFeld"><span class="leer">wird geladen …</span></div>
+        <div class="knopfreihe"><button class="btn prim" data-a="unterschreiben">✍️ Unterschreiben lassen</button><button class="btn ghost klein hidden" data-a="ustWeg" id="ustWeg">Entfernen</button></div>
+      </section>
+      <section class="panel kasten"><h3>Foto für den Ausweis <small id="fotoQuelle"></small></h3>
+        <div class="bildfeld foto-f" id="fotoFeld"><span class="leer">wird geladen …</span></div>
+        <div class="knopfreihe"><button class="btn" data-a="kamera">📷 Foto aufnehmen</button><label class="btn">🖼 Bild wählen<input type="file" accept="image/*" data-a="fotoDatei" hidden></label><button class="btn ghost klein hidden" data-a="fotoWeg" id="fotoWeg">Eigenes Foto entfernen</button></div>
+      </section>
+      <section class="panel kasten" style="grid-column:1/-1"><h3>Kartenvorschau <button class="btn klein" data-a="einzeldruck">🖨 Nur diese Karte drucken</button></h3><div class="mini-karte" id="miniKarte"><span class="lade">wird vorbereitet …</span></div></section>
+    </div>
+    ${entwurfGeaendert(p) ? `<div class="speicherleiste"><span>Ungespeicherte Änderungen</span><button class="btn" data-a="verwerfen">Verwerfen</button><button class="btn prim" data-a="speichern">Speichern</button></div>` : ''}`;
+  fotosBeobachten(d);
+  detailBilder(p);
+}
+async function detailBilder(p) {
+  const [ust, eigen, k] = await Promise.all([unterschrift(p), eigenesFoto(p), kartenDaten(p, S.queue.find(q => q.id === p.id))]);
+  if (S.sel !== p.id || S.ansicht !== 'profis') return;
+  const uf = $('#ustFeld'), ff = $('#fotoFeld');
+  if (uf) uf.innerHTML = ust ? `<img src="${ust}" alt="Unterschrift">` : '<span class="leer">Noch keine Unterschrift</span>';
+  $('#ustWeg')?.classList.toggle('hidden', !ust);
+  if (ff) ff.innerHTML = k.foto ? `<img src="${k.foto}" alt="Foto">` : '<span class="leer">Kein Foto – in Office 365 ist keins hinterlegt.<br>Hier aufnehmen oder ein Bild wählen.</span>';
+  $('#fotoQuelle').textContent = eigen ? 'eigenes Foto' : k.foto ? 'aus Office 365' : '';
+  $('#fotoWeg')?.classList.toggle('hidden', !eigen);
+  const vw = $('#vornameWarnung');
+  if (vw) vw.innerHTML = k.ohneVorname ? `<div class="warnung gelb"><span style="font-size:18px">⚠</span><div><b>Vorname ist in Office 365 nicht gepflegt</b>Auf der Karte steht deshalb „${esc(k.name)}“. In der Druckliste lässt sich der Name für die Karte ändern.</div></div>` : '';
+  const mk = $('#miniKarte');
+  if (mk) { mk.innerHTML = `<div class="vk-rahmen" style="--z:1.25">${karteHtml(k)}</div>`; }
+}
+function lehrkraefte(dazu) {
+  const ids = new Set(D.profis.map(p => p.lk).filter(Boolean)); if (D.ich) ids.add(D.ich); if (dazu) ids.add(dazu);
+  return [...ids].map(id => [id, D.nutzer.get(id)?.name || 'unbekannt (Nr. ' + id + ')']).sort((a, b) => sortDe(a[1], b[1]));
+}
+function uidVergeben(uid, p) { return uid ? D.profis.find(x => x !== p && x.uid && x.uid.toLowerCase() === uid.toLowerCase()) : null; }
+async function speichern() {
+  const p = aktProfi(); if (!p) return;
+  const felder = {};
+  for (const [k, v] of Object.entries(S.entwurf)) { const n = k === 'uid' ? normUid(v) : k === 'klasse' ? String(v).trim() : v; if (n !== (p[k] ?? '')) felder[k] = n; }
+  if (!Object.keys(felder).length) { S.entwurf = {}; return profiDetail(); }
+  if ('uid' in felder) {
+    const andere = uidVergeben(felder.uid, p);
+    if (andere) { toast(`UID ${felder.uid} ist bereits vergeben an ${andere.name}. Bitte prüfen.`, 'err'); $('[data-f=uid]')?.select(); return; }
+  }
+  try {
+    await api.setzen(p, felder); S.entwurf = {};
+    toast('uid' in felder && felder.uid ? `Karte ${felder.uid} für ${p.name} gespeichert – Ausweis ist abholbereit.` : 'Gespeichert.', 'ok');
+  } catch (e) { toast('Nicht gespeichert: ' + e.message, 'err'); }
+  profisListe(); profiDetail(); zaehler();
+}
+async function ausgeben(p, zurueck = false) {
+  try { await api.setzen(p, { ausgegeben: zurueck ? '' : new Date().toISOString() }); }
+  catch (e) { toast('Nicht gespeichert: ' + e.message, 'err'); return false; }
+  if (!zurueck) { S.protokoll.unshift({ id: p.id, t: Date.now() }); S.protokoll = S.protokoll.filter(x => heute(x.t)).slice(0, 200); lsSchreiben('mgr-protokoll', S.protokoll); }
+  else { S.protokoll = S.protokoll.filter(x => x.id !== p.id); lsSchreiben('mgr-protokoll', S.protokoll); }
+  toast(zurueck ? `Ausgabe an ${p.name} zurückgenommen.` : `Ausweis ausgegeben an ${p.name}.`, zurueck ? '' : 'ok');
+  zaehler(); return true;
+}
+async function ersatzausweis(p) {
+  if (!await frage('Ersatzausweis', `Für <b>${esc(p.name)}</b> werden UID, „gedruckt“, „benachrichtigt“ und „ausgegeben“ zurückgesetzt. Danach eine neue Karte drucken und einlesen.<br><br>Die alte Karte funktioniert dann nicht mehr.`, 'Zurücksetzen', 'gefahr voll')) return;
+  try { await api.setzen(p, { uid: '', gedruckt: false, benachrichtigt: '', ausgegeben: '' }); S.entwurf = {}; toast('Zurückgesetzt. Bitte neue Karte drucken und einlesen.', 'ok'); }
+  catch (e) { toast('Nicht gespeichert: ' + e.message, 'err'); }
+  profisListe(); profiDetail(); zaehler();
+}
+function inQueue(ids) {
+  let neu = 0;
+  for (const id of ids) if (!S.queue.some(q => q.id === id)) { S.queue.push({ id }); neu++; }
+  queueSpeichern(); return neu;
+}
+
+/* ---------------------------------------------------------------- Neuer Lernprofi */
+async function neuerLernprofi() {
+  let gewaehlt = null, suchT = 0;
+  const ergebnis = await dialog('Neuen Lernprofi anlegen', `
+    <label class="feldz"><span>Lernende:r (Name oder E-Mail aus Office 365)</span><input class="feld" id="nSuche" placeholder="z. B. Mustermann" autocomplete="off"></label>
+    <div class="treffer-liste" id="nTreffer"></div>
+    <div id="nGewaehlt"></div>
+    <label class="feldz"><span>Klasse</span><input class="feld" id="nKlasse" list="klassenListe2" placeholder="z. B. BFS24a"><datalist id="klassenListe2">${[...new Set(D.profis.map(x => x.klasse).filter(Boolean))].sort(sortDe).map(k => `<option value="${esc(k)}">`).join('')}</datalist></label>
+    <label class="feldz"><span>HeLP-Lehrkraft</span><select class="feld" id="nLk"><option value="">–</option>${lehrkraefte().map(([id, n]) => `<option value="${esc(id)}"${id === D.ich ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+    <p class="hinweis" id="nFehler"></p>`,
+    [['Abbrechen', '', null], ['Lernprofi anlegen', 'prim', async bg => {
+      const f = $('#nFehler', bg); f.className = 'hinweis err';
+      if (!gewaehlt) { f.textContent = 'Bitte zuerst eine:n Lernende:n auswählen.'; return false; }
+      const da = D.profis.find(p => p.mail && p.mail === gewaehlt.mail);
+      if (da) { f.textContent = `${da.name} ist schon als Lernprofi erfasst.`; return false; }
+      const nameId = D.nachMail.get(gewaehlt.mail) || '';
+      try {
+        return await api.anlegen({ ...(nameId ? { name: nameId } : {}), anzeige: gewaehlt.name, mail: gewaehlt.mail, klasse: $('#nKlasse', bg).value.trim(), lk: $('#nLk', bg).value, ...(D.demo ? { name: gewaehlt.name, nameId } : {}) });
+      } catch (e) { f.textContent = 'Nicht angelegt: ' + e.message; return false; }
+    }]], {
+      beimOeffnen: bg => {
+        const zeigen = liste => {
+          $('#nTreffer', bg).innerHTML = liste.map((u, i) => {
+            const da = D.profis.find(p => p.mail === u.mail), bl = D.bl.find(b => (b.mail && b.mail === u.mail) || (b.nameId && b.nameId === D.nachMail.get(u.mail)));
+            return `<button data-i="${i}"><span class="foto" style="--g:32px">${esc(initialen(u.name))}</span><span><b>${bl ? '<span class="bl-mark">⚡</span> ' : ''}${esc(u.name)}</b><small>${esc(u.mail)}${da ? ' · schon Lernprofi' : ''}${bl ? ' · auf der Blacklist' : ''}</small></span></button>`;
+          }).join('');
+          $('#nTreffer', bg).onclick = e => {
+            const b = e.target.closest('[data-i]'); if (!b) return;
+            gewaehlt = liste[+b.dataset.i];
+            const bl = D.bl.find(x => (x.mail && x.mail === gewaehlt.mail) || (x.nameId && x.nameId === D.nachMail.get(gewaehlt.mail)));
+            $('#nGewaehlt', bg).innerHTML = `<div class="warnung ${bl ? 'rot' : 'gelb'}" style="background:${bl ? '' : '#F2FBF5'};border-color:${bl ? '' : '#9AD9B4'};color:${bl ? '' : '#14532D'};margin:0 0 12px"><div><b>${esc(gewaehlt.name)}</b>${esc(gewaehlt.mail)}${bl ? `<br><b>⚡ Steht auf der Blacklist – bitte Rücksprache halten!</b>${esc(bl.grund)}` : ''}${!D.demo && !D.nachMail.get(gewaehlt.mail) ? '<br><span class="hinweis">Noch nicht auf der HeLP-Seite bekannt: Name und E-Mail werden als Text gespeichert, die Personenspalte bleibt leer.</span>' : ''}</div></div>`;
+            $$('button', $('#nTreffer', bg)).forEach(x => x.classList.toggle('an', x === b));
+            const kl = $('#nKlasse', bg); if (!kl.value) { const m = gewaehlt.name.match(/^([A-ZÄÖÜ]{2,}\d+\w*)\s/); if (m) kl.value = m[1]; }
+          };
+        };
+        $('#nSuche', bg).addEventListener('input', e => {
+          clearTimeout(suchT); const q = e.target.value;
+          suchT = setTimeout(() => api.nutzerSuchen(q).then(zeigen, err => { $('#nTreffer', bg).innerHTML = `<p class="hinweis err">${esc(err.message)}</p>`; }), 280);
+        });
+        setTimeout(() => $('#nSuche', bg).focus(), 30);
+      },
+    });
+  if (ergebnis && typeof ergebnis === 'object') {
+    D.profis.sort((a, c) => sortDe(a.name, c.name));
+    S.sel = ergebnis.id; S.entwurf = {}; S.filter = 'alle'; S.suche = ''; $('#suche').value = '';
+    toast(`${ergebnis.name} ist angelegt.`, 'ok'); profisListe(); profiDetail(); zaehler();
+  }
+}
+
+/* ---------------------------------------------------------------- Unterschrift & Foto */
+function unterschriftDialog(p) {
+  let pad;
+  return dialog(`Unterschrift – ${esc(p.name)}`, `<p class="hinweis" style="margin-top:0">Mit Finger, Stift oder Maus im Feld unterschreiben.</p><canvas class="pad" id="pad"></canvas>`,
+    [['Löschen', 'ghost', bg => { pad.leeren(); return false; }], ['Abbrechen', '', null], ['Übernehmen', 'prim', async () => {
+      if (pad.leer()) { toast('Das Feld ist noch leer.', 'err'); return false; }
+      const blob = await pad.png();
+      try { await api.dateiSpeichern(`Unterschriften/${p.id}.png`, blob); } catch (e) { toast('Nicht gespeichert: ' + e.message, 'err'); return false; }
+      bildVergessen('ust:' + p.id); toast('Unterschrift gespeichert.', 'ok'); return true;
+    }]], { breit: true, beimOeffnen: bg => { pad = signaturPad($('#pad', bg)); } })
+    .then(r => { if (r && S.sel === p.id) profiDetail(); });
+}
+function signaturPad(c) {
+  const r = c.getBoundingClientRect(), dpr = Math.max(2, devicePixelRatio || 1);
+  c.width = r.width * dpr; c.height = r.height * dpr;
+  const g = c.getContext('2d'); g.scale(dpr, dpr); g.lineCap = g.lineJoin = 'round'; g.strokeStyle = '#111';
+  let zug = null, gezeichnet = false; const box = [Infinity, Infinity, -Infinity, -Infinity];
+  const pos = e => { const b = c.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top, e.pressure || .5]; };
+  c.onpointerdown = e => { c.setPointerCapture(e.pointerId); zug = [pos(e)]; e.preventDefault(); };
+  c.onpointermove = e => {
+    if (!zug) return; const [x, y, dr] = pos(e), [lx, ly] = zug.at(-1);
+    g.lineWidth = e.pointerType === 'pen' ? 1.4 + dr * 3 : 2.8;
+    g.beginPath(); g.moveTo(lx, ly); g.quadraticCurveTo(lx, ly, (lx + x) / 2, (ly + y) / 2); g.lineTo(x, y); g.stroke();
+    zug.push([x, y]); gezeichnet = true;
+    box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y); box[2] = Math.max(box[2], x); box[3] = Math.max(box[3], y);
+  };
+  c.onpointerup = c.onpointercancel = () => { zug = null; };
+  return {
+    leer: () => !gezeichnet,
+    leeren() { g.clearRect(0, 0, c.width, c.height); gezeichnet = false; box.splice(0, 4, Infinity, Infinity, -Infinity, -Infinity); },
+    png() {
+      // auf die Unterschrift zuschneiden (mit etwas Rand)
+      const rand = 8, x0 = Math.max(0, box[0] - rand) * dpr, y0 = Math.max(0, box[1] - rand) * dpr;
+      const w = Math.min(c.width - x0, (box[2] - box[0] + 2 * rand) * dpr), h = Math.min(c.height - y0, (box[3] - box[1] + 2 * rand) * dpr);
+      const s = Math.min(1, 900 / w), o = document.createElement('canvas'); o.width = Math.round(w * s); o.height = Math.round(h * s);
+      o.getContext('2d').drawImage(c, x0, y0, w, h, 0, 0, o.width, o.height);
+      return new Promise(ok => o.toBlob(ok, 'image/png'));
+    },
+  };
+}
+// Bild auf das Passfoto-Format 3:4 zuschneiden (Mitte), höchstens 600 × 800
+function fotoZuschneiden(quelle, bw, bh) {
+  const ziel = 3 / 4; let sw = bw, sh = bh;
+  if (bw / bh > ziel) sw = bh * ziel; else sh = bw / ziel;
+  const o = document.createElement('canvas'), W = Math.min(600, Math.round(sw)), H = Math.round(W / ziel);
+  o.width = W; o.height = H; o.getContext('2d').drawImage(quelle, (bw - sw) / 2, (bh - sh) / 2 * .6, sw, sh, 0, 0, W, H);
+  return new Promise(ok => o.toBlob(ok, 'image/jpeg', .88));
+}
+async function fotoSpeichern(p, blob) {
+  try { await api.dateiSpeichern(`Fotos/${p.id}.jpg`, blob); } catch (e) { toast('Nicht gespeichert: ' + e.message, 'err'); return; }
+  bildVergessen('kfoto:' + p.id); bildVergessen('efoto:' + p.id); toast('Foto gespeichert.', 'ok');
+  if (S.sel === p.id) profiDetail();
+}
+async function kameraDialog(p) {
+  let strom = null;
+  const r = await dialog(`Foto – ${esc(p.name)}`, `<video class="cam" id="cam" autoplay playsinline muted></video><p class="hinweis" id="camT">Kamera wird gestartet …</p>`,
+    [['Abbrechen', '', null], ['📸 Aufnehmen', 'prim', async bg => {
+      const v = $('#cam', bg); if (!v.videoWidth) return false;
+      return fotoZuschneiden(v, v.videoWidth, v.videoHeight);
+    }]], {
+      beimOeffnen: async bg => {
+        bg._zu = () => strom?.getTracks().forEach(t => t.stop());
+        try { strom = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 960 } } }); $('#cam', bg).srcObject = strom; $('#camT', bg).textContent = 'Gesicht mittig, Schultern im Bild. Die Mitte wird im Passfoto-Format übernommen.'; }
+        catch (e) { $('#camT', bg).textContent = 'Keine Kamera verfügbar: ' + e.message; $('#camT', bg).className = 'hinweis err'; }
+      },
+    });
+  if (r instanceof Blob) await fotoSpeichern(p, r);
+}
+async function fotoDatei(p, datei) {
+  const url = URL.createObjectURL(datei), img = new Image();
+  try { await new Promise((ok, f) => { img.onload = ok; img.onerror = f; img.src = url; }); }
+  catch { toast('Das Bild lässt sich nicht öffnen.', 'err'); return; }
+  await fotoSpeichern(p, await fotoZuschneiden(img, img.naturalWidth, img.naturalHeight));
+  URL.revokeObjectURL(url);
+}
+
+/* ---------------------------------------------------------------- Druck */
+async function druckZeigen() {
+  $$('#format button').forEach(b => b.classList.toggle('an', b.dataset.format === S.format));
+  const eintraege = S.queue.map(q => [q, D.profis.find(p => p.id === q.id)]).filter(([, p]) => p);
+  const offen = D.profis.filter(p => !p.gedruckt && p.status !== 'Abgelehnt').length;
+  $('#druckAlleOffen').textContent = `+ Alle noch nicht gedruckten (${offen})`;
+  $('#druckGenehmigt').textContent = `+ Genehmigte ohne Ausweis (${D.profis.filter(p => p.status === 'Genehmigt' && !p.gedruckt && !p.uid).length})`;
+  $('#btnDrucken').disabled = !eintraege.length;
+  $('#btnDrucken').textContent = eintraege.length ? `🖨 ${eintraege.length} Karte${eintraege.length === 1 ? '' : 'n'} drucken` : '🖨 Drucken';
+  $('#druckTipp').innerHTML = S.format === 'karte'
+    ? 'Im Druckfenster <b>Matica MC310</b> wählen · Papierformat <b>CR80</b> (85,6 × 54 mm, quer) · Ränder <b>Keine</b> · Skalierung <b>Standard</b> · <b>Hintergrundgrafiken</b> an. Jede Karte ist eine Seite, alle Karten gehen in einem Auftrag an den Drucker.'
+    : 'Bis zu 10 Karten je A4-Seite, mit Schnittlinien. Ränder „Standard“, „Hintergrundgrafiken“ an.';
+  $('#druckEintraege').innerHTML = eintraege.map(([q, p]) => {
+    const bl = aufBlacklist(p), warn = [bl && '⚡ auf der Blacklist', p.status && p.status !== 'Genehmigt' && `Status: ${p.status}`, p.gedruckt && 'schon gedruckt'].filter(Boolean);
+    return `<div class="dz" data-q="${esc(p.id)}">${fotoHtml(p)}<div><input value="${esc(q.name || '')}" placeholder="${esc(p.name)}" data-qname="${esc(p.id)}" title="Name, wie er auf der Karte steht"><small class="${warn.length ? 'warn' : ''}">${esc(p.klasse || '–')}${warn.length ? ' · ' + warn.join(' · ') : ''}</small></div><button class="btn ghost icon" data-qweg="${esc(p.id)}" title="Aus der Druckliste nehmen">✕</button></div>`;
+  }).join('') || '<div class="leer-hinweis" style="padding:40px 20px"><b>Die Druckliste ist leer</b>Unter „Lernprofis“ ankreuzen oder oben alle noch nicht gedruckten hinzufügen.</div>';
+  fotosBeobachten($('#druckEintraege'));
+  const vs = $('#vorschau');
+  if (!eintraege.length) { vs.innerHTML = '<div class="leer-hinweis"><svg><use href="#i-karte"/></svg><b>Kartenvorschau</b>Hier erscheinen die Karten, so wie sie gedruckt werden.</div>'; return; }
+  vs.innerHTML = `<div class="vorschau-raster">${eintraege.map(([, p]) => `<div class="vk" data-vk="${esc(p.id)}"><div class="vk-rahmen" style="--z:1"><div class="karte"></div></div><small>${esc(p.name)}</small></div>`).join('')}</div>`;
+  const z = Math.min(1.35, Math.max(.8, (vs.clientWidth - 60) / 2 / (85.6 * 3.78) - .02));
+  $$('.vk-rahmen', vs).forEach(r => r.style.setProperty('--z', z.toFixed(3)));
+  for (const [q, p] of eintraege) {
+    kartenDaten(p, q).then(k => {
+      const r = $(`[data-vk="${CSS.escape(p.id)}"] .vk-rahmen`, vs); if (!r) return;
+      r.innerHTML = karteHtml(k);
+      const inp = $(`[data-qname="${CSS.escape(p.id)}"]`); if (inp && !q.name) inp.placeholder = k.name;
+      if (k.ohneVorname && !q.name) { const sm = inp?.parentElement.querySelector('small'); if (sm && !sm.textContent.includes('Vorname')) { sm.className = 'warn'; sm.textContent += ' · Vorname fehlt in Office 365'; } }
+    });
+  }
+}
+async function drucken(liste) {
+  const eintraege = liste.map(q => [q, D.profis.find(p => p.id === q.id)]).filter(([, p]) => p);
+  if (!eintraege.length) return;
+  const heikel = eintraege.filter(([, p]) => aufBlacklist(p) || p.status === 'Abgelehnt');
+  if (heikel.length && !await frage('Wirklich drucken?', `${heikel.map(([, p]) => `<b>${esc(p.name)}</b>`).join(', ')} ${heikel.length === 1 ? 'steht' : 'stehen'} auf der Blacklist oder ist abgelehnt.`, 'Trotzdem drucken', 'gefahr voll')) return;
+  toast('Karten werden vorbereitet …');
+  const karten = await Promise.all(eintraege.map(([q, p]) => kartenDaten(p, q)));
+  const d = $('#druck'); d.className = S.format === 'a4' ? 'a4' : '';
+  if (S.format === 'a4') {
+    let h = ''; for (let i = 0; i < karten.length; i += 10) h += `<div class="bogen">${karten.slice(i, i + 10).map(karteHtml).join('')}</div>`;
+    d.innerHTML = h;
+  } else d.innerHTML = karten.map(karteHtml).join('');
+  let st = $('#seitenformat'); if (!st) { st = document.createElement('style'); st.id = 'seitenformat'; document.head.appendChild(st); }
+  st.textContent = S.format === 'a4' ? '@page{size:A4 portrait;margin:10mm}' : '@page{size:85.6mm 54mm;margin:0}';
+  // warten, bis alle Bilder geladen sind
+  await Promise.all($$('img', d).map(i => i.complete ? 0 : new Promise(ok => { i.onload = i.onerror = ok; })));
+  await warte(60);
+  window.print();
+  await warte(400);
+  const ids = eintraege.map(([, p]) => p);
+  const neu = ids.filter(p => !p.gedruckt);
+  if (await dialog('Karten gedruckt?', `<p style="margin-top:4px">Sind die ${ids.length} Karte${ids.length === 1 ? '' : 'n'} richtig aus dem Drucker gekommen?</p><p class="hinweis">Dann werden sie als „gedruckt“ markiert${liste === S.queue ? ' und aus der Druckliste genommen' : ''}. Als Nächstes die Karten einlesen (UID).</p>`,
+    [['Nein, noch nicht', '', false], ['Ja, als gedruckt markieren', 'prim', true]])) {
+    let fehler = 0;
+    await Promise.all(neu.map(p => api.setzen(p, { gedruckt: true }).catch(() => fehler++)));
+    if (liste === S.queue) { S.queue = S.queue.filter(q => !ids.some(p => p.id === q.id)); queueSpeichern(); }
+    toast(fehler ? `${fehler} Karte(n) konnten nicht markiert werden.` : `${ids.length} Karte${ids.length === 1 ? '' : 'n'} als gedruckt markiert.`, fehler ? 'err' : 'ok');
+    if (S.ansicht === 'druck') druckZeigen(); else { profisListe(); profiDetail(); }
+    zaehler();
+  }
+}
+async function vorlageDialog() {
+  const [bg, schule] = await Promise.all([vorlageBild('hintergrund'), vorlageBild('schullogo')]);
+  const neu = { ...VORLAGE }, dateien = {};
+  const r = await dialog('Kartenvorlage', `
+    <p class="hinweis" style="margin-top:0">Gilt für alle Kolleg:innen (liegt in SharePoint unter „${ORDNER}/Vorlage“).</p>
+    <label class="feldz"><span>Überschrift</span><input class="feld" id="vTitel" value="${esc(VORLAGE.titel)}"></label>
+    <label class="feldz"><span>Akzentfarbe (Fotorahmen, Band)</span><input type="color" id="vFarbe" value="${esc(VORLAGE.farbe)}" style="width:80px;height:38px;border:0;background:none"></label>
+    <label class="zeile" style="margin-bottom:12px;cursor:pointer"><input type="checkbox" id="vLk"${VORLAGE.lkZeigen ? ' checked' : ''}> HeLP-Lehrkraft auf der Karte</label>
+    <div class="raster" style="grid-template-columns:1fr 1fr;margin-top:0">
+      <div><div class="feldz"><span>Hintergrund (Standard: Schulgebäude)</span></div><div class="bildfeld" id="vBg">${bg ? `<img src="${bg}">` : '<span class="leer">ohne – schlichter Hintergrund</span>'}</div><div class="knopfreihe"><label class="btn klein">Bild wählen<input type="file" accept="image/*" id="vBgDatei" hidden></label><button class="btn klein ghost" id="vBgWeg">Standard</button></div></div>
+      <div><div class="feldz"><span>Schullogo (Standard: BBS II Kaiserslautern)</span></div><div class="bildfeld" id="vSchule">${schule ? `<img src="${schule}">` : '<span class="leer">ohne</span>'}</div><div class="knopfreihe"><label class="btn klein">Bild wählen<input type="file" accept="image/*" id="vSchuleDatei" hidden></label><button class="btn klein ghost" id="vSchuleWeg">Standard</button></div></div>
+    </div>`,
+    [['Abbrechen', '', null], ['Speichern', 'prim', async b => {
+      neu.titel = $('#vTitel', b).value.trim() || VORLAGE_STANDARD.titel; neu.farbe = $('#vFarbe', b).value; neu.lkZeigen = $('#vLk', b).checked;
+      try {
+        for (const [k, blob] of Object.entries(dateien)) { if (blob) await api.dateiSpeichern(`Vorlage/${k}.png`, blob); else await api.dateiLoeschen(`Vorlage/${k}.png`); bildVergessen('vorlage:' + k); }
+        await api.dateiSpeichern('Vorlage/vorlage.json', new Blob([JSON.stringify(neu)], { type: 'application/json' }));
+      } catch (e) { toast('Nicht gespeichert: ' + e.message, 'err'); return false; }
+      VORLAGE = neu; lsSchreiben('mgr-vorlage', VORLAGE); return true;
+    }]], {
+      breit: true, beimOeffnen: b => {
+        const waehlen = (k, feld) => e => {
+          const f = e.target.files[0]; if (!f) return;
+          bildVerkleinern(f, k === 'hintergrund' ? 1712 : 1000).then(blob => { dateien[k] = blob; $(feld, b).innerHTML = `<img src="${URL.createObjectURL(blob)}">`; });
+        };
+        $('#vBgDatei', b).onchange = waehlen('hintergrund', '#vBg'); $('#vSchuleDatei', b).onchange = waehlen('schullogo', '#vSchule');
+        $('#vBgWeg', b).onclick = () => { dateien.hintergrund = null; $('#vBg', b).innerHTML = `<img src="${VORLAGE_DATEI.hintergrund}">`; };
+        $('#vSchuleWeg', b).onclick = () => { dateien.schullogo = null; $('#vSchule', b).innerHTML = `<img src="${VORLAGE_DATEI.schullogo}">`; };
+      },
+    });
+  if (r) { toast('Kartenvorlage gespeichert.', 'ok'); druckZeigen(); }
+}
+async function bildVerkleinern(datei, max) {
+  const img = new Image(), url = URL.createObjectURL(datei);
+  await new Promise((ok, f) => { img.onload = ok; img.onerror = f; img.src = url; });
+  const s = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
+  c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+  return new Promise(ok => c.toBlob(ok, 'image/png'));
+}
+
+/* ---------------------------------------------------------------- Ausgabe (Kartenleser) */
+function ausgabeZeigen() {
+  const abhol = D.profis.filter(p => zustand(p)[0] === 'abholbereit');
+  $('#abholZahl').textContent = abhol.length ? `(${abhol.length})` : '';
+  $('#abholListe').innerHTML = abhol.map(p => `<div class="prot-z" data-zeige="${esc(p.id)}" style="cursor:pointer">${fotoHtml(p)}<div style="flex:1;min-width:0"><b>${esc(p.name)}</b><small>${esc(p.klasse || '–')}${p.benachrichtigt ? ' · benachrichtigt ' + datum(p.benachrichtigt) : ''}</small></div></div>`).join('') || '<p class="hinweis" style="padding:6px 18px">Keine Ausweise abholbereit.</p>';
+  $('#protokoll').innerHTML = S.protokoll.map(x => { const p = D.profis.find(y => y.id === x.id); return p ? `<div class="prot-z">${fotoHtml(p)}<div style="flex:1;min-width:0"><b>${esc(p.name)}</b><small>${uhr(x.t)} · ${esc(p.klasse || '–')}</small></div></div>` : ''; }).join('') || '<p class="hinweis" style="padding:6px 18px">Noch keine.</p>';
+  fotosBeobachten($('#vAusgabe'));
+  trefferZeigen();
+}
+function scanSuchen(text) {
+  const t = normUid(text); if (!t) return;
+  let p = D.profis.find(x => x.uid && x.uid.toLowerCase() === t.toLowerCase());
+  if (!p) { const s = text.trim().toLowerCase(), alle = D.profis.filter(x => x.name.toLowerCase().includes(s)); if (alle.length === 1) p = alle[0]; else if (alle.length > 1) { S.scan = { mehrere: alle.slice(0, 8), text }; return trefferZeigen(); } }
+  S.scan = p ? { id: p.id } : { unbekannt: t };
+  trefferZeigen();
+}
+function trefferZeigen() {
+  const box = $('#scanTreffer'), s = S.scan;
+  if (!s) { box.innerHTML = ''; return; }
+  if (s.mehrere) { box.innerHTML = `<div class="treffer"><div style="grid-column:1/3"><b>Mehrere Treffer für „${esc(s.text)}“</b><div class="treffer-liste">${s.mehrere.map(p => `<button data-zeige="${esc(p.id)}">${fotoHtml(p)}<span><b>${esc(p.name)}</b><small>${esc(p.klasse)} · ${zustand(p)[1]}</small></span></button>`).join('')}</div></div></div>`; fotosBeobachten(box); return; }
+  if (s.unbekannt) {
+    box.innerHTML = `<div class="treffer err"><span class="foto" style="--g:80px">?</span><div><h3>Unbekannte Karte</h3><div style="font-family:ui-monospace,monospace">${esc(s.unbekannt)}</div><p class="hinweis">Diese UID ist noch keinem Lernprofi zugeordnet.</p></div>
+      <div class="akt"><button class="btn prim" data-a="zuordnen">Einem Lernprofi zuordnen …</button></div></div>`; return;
+  }
+  const p = D.profis.find(x => x.id === s.id); if (!p) { box.innerHTML = ''; return; }
+  const [z] = zustand(p), bl = aufBlacklist(p);
+  const art = bl || p.strike === 'Ausweis eingezogen' ? 'err' : z === 'abholbereit' ? 'ok' : 'warn';
+  box.innerHTML = `<div class="treffer ${art}">${fotoHtml(p).replace('class="foto ', 'data-gross class="foto ')}<div><h3>${esc(p.name)}</h3>
+      <div class="held-chips"><span class="pille">${esc(p.klasse || '–')}</span><span class="zustand z-${z}">${zustand(p)[1]}</span>${p.strike ? `<span class="pille" style="background:#FFF3DF;color:#B06800">${esc(p.strike)}</span>` : ''}</div>
+      <p class="hinweis" style="margin:8px 0 0">${p.uid ? `UID ${esc(p.uid)}` : 'noch keine Karte eingelesen'}${p.ausgegeben ? ` · ausgegeben ${datumZeit(p.ausgegeben)}` : ''}</p>
+      ${bl ? `<p class="hinweis err">⚡ Steht auf der Blacklist: ${esc(bl.grund || 'ohne Begründung')}</p>` : ''}</div>
+    <div class="akt">${z === 'abholbereit' ? `<button class="btn gruen gross" data-a="scanAusgeben">✓ Ausweis ausgeben <small style="opacity:.75">(Enter)</small></button>` : z === 'ausgegeben' ? '<button class="btn" data-a="scanZurueck">Ausgabe zurücknehmen</button>' : ''}<button class="btn" data-a="scanOeffnen">Lernprofi öffnen</button></div></div>`;
+  fotosBeobachten(box);
+}
+async function zuordnenDialog(uid) {
+  let gewaehlt = null;
+  const r = await dialog(`Karte ${esc(uid)} zuordnen`, `<input class="feld" id="zSuche" placeholder="Name oder Klasse" autocomplete="off"><div class="treffer-liste" id="zListe"></div>`,
+    [['Abbrechen', '', null], ['Zuordnen', 'prim', () => gewaehlt || false]], {
+      beimOeffnen: bg => {
+        const zeigen = () => {
+          const s = $('#zSuche', bg).value.trim().toLowerCase();
+          const l = D.profis.filter(p => !s || p.name.toLowerCase().includes(s) || p.klasse.toLowerCase().includes(s)).sort((a, b) => (!!a.uid - !!b.uid) || sortDe(a.name, b.name)).slice(0, 40);
+          $('#zListe', bg).innerHTML = l.map(p => `<button data-id="${esc(p.id)}"${gewaehlt?.id === p.id ? ' class="an"' : ''}>${fotoHtml(p)}<span><b>${esc(p.name)}</b><small>${esc(p.klasse || '–')} · ${p.uid ? 'hat schon Karte ' + esc(p.uid) : zustand(p)[1]}</small></span></button>`).join('');
+          fotosBeobachten($('#zListe', bg));
+        };
+        $('#zSuche', bg).oninput = zeigen;
+        $('#zListe', bg).onclick = e => { const b = e.target.closest('[data-id]'); if (!b) return; gewaehlt = D.profis.find(p => p.id === b.dataset.id); zeigen(); };
+        zeigen(); setTimeout(() => $('#zSuche', bg).focus(), 30);
+      },
+    });
+  if (!r) return;
+  if (r.uid && !await frage('Karte ersetzen?', `${esc(r.name)} hat schon die Karte ${esc(r.uid)}. Durch ${esc(uid)} ersetzen?`, 'Ersetzen')) return;
+  try { await api.setzen(r, { uid }); toast(`Karte ${uid} ist jetzt ${r.name} zugeordnet.`, 'ok'); S.scan = { id: r.id }; }
+  catch (e) { toast('Nicht gespeichert: ' + e.message, 'err'); }
+  ausgabeZeigen(); zaehler();
+}
+
+/* ---------------------------------------------------------------- Blacklist */
+function blListe() {
+  const s = S.blSuche.trim().toLowerCase(), l = D.bl.filter(e => !s || e.name.toLowerCase().includes(s) || e.titel.toLowerCase().includes(s));
+  $('#blAnzahl').textContent = !D.listen.bl && !D.demo && D.status === 'ok' ? 'Keine Liste „Blacklist“ auf der SharePoint-Seite.' : `${l.length} Eintr${l.length === 1 ? 'ag' : 'äge'}`;
+  $('#blEintraege').innerHTML = l.map(e => `<button class="eintrag bl-eintrag${e.id === S.blSel ? ' an' : ''}" data-bl="${esc(e.id)}"><span class="foto">${esc(initialen(e.name))}</span><span class="ename"><b>${esc(e.name)}</b><small>${esc(e.grund ? e.grund.slice(0, 60) : 'ohne Begründung')}</small></span></button>`).join('') || '<div class="lade">Keine Einträge.</div>';
+}
+function blDetail() {
+  const d = $('#blDetail'), e = D.bl.find(x => x.id === S.blSel);
+  $('#blW').classList.toggle('detail', !!e);
+  if (!e) { d.innerHTML = fehlerBand() + '<div class="panel leer-hinweis"><span style="font-size:48px">⚡</span><b>Blacklist</b>Hier stehen Lernende, die nicht als Lernprofi aufgenommen werden sollen. Beim Anlegen und Drucken warnt der Manager.</div>'; return; }
+  const p = D.profis.find(x => aufBlacklist(x) === e);
+  d.innerHTML = `${fehlerBand()}<button class="btn ghost klein" data-a="blListe" style="margin-bottom:8px">‹ Alle Einträge</button>
+    <section class="panel kasten"><h3>Eintrag</h3>
+      <div class="zeile" style="gap:14px;margin-bottom:14px"><span class="foto" style="--g:64px;background:linear-gradient(135deg,#FDE8EC,#F7CBD4)">${esc(initialen(e.name))}</span><div><h2 style="margin:0">${esc(e.name)}</h2><div class="hinweis">${e.von ? `eingetragen von ${esc(e.von)}` : ''}${e.erstellt ? ` am ${datum(e.erstellt)}` : ''}</div>${p ? `<div class="hinweis warn">ist als Lernprofi erfasst (${esc(p.klasse || '–')}) – <a href="#" data-zum-profi="${esc(p.id)}">öffnen</a></div>` : ''}</div></div>
+      <label class="feldz"><span>Begründung</span><textarea class="feld" id="blGrund" style="min-height:140px">${esc(e.grund)}</textarea></label>
+      <div class="knopfreihe"><button class="btn prim" data-a="blSpeichern">Speichern</button><button class="btn gefahr" data-a="blLoeschen">Von der Blacklist nehmen</button></div>
+    </section>`;
+}
+async function blNeu() {
+  let gewaehlt = null, suchT = 0;
+  const r = await dialog('Auf die Blacklist setzen', `
+    <label class="feldz"><span>Lernende:r</span><input class="feld" id="bSuche" placeholder="Name oder E-Mail" autocomplete="off"></label>
+    <div class="treffer-liste" id="bTreffer"></div>
+    <label class="feldz"><span>Begründung</span><textarea class="feld" id="bGrund" placeholder="Warum soll die Person nicht Lernprofi werden?"></textarea></label><p class="hinweis err" id="bFehler"></p>`,
+    [['Abbrechen', '', null], ['Eintragen', 'gefahr voll', async bg => {
+      if (!gewaehlt) { $('#bFehler', bg).textContent = 'Bitte eine Person auswählen.'; return false; }
+      const nameId = D.nachMail.get(gewaehlt.mail) || gewaehlt.nameId || '';
+      try { return await api.blAnlegen({ titel: gewaehlt.name, ...(nameId ? { name: nameId } : {}), grund: $('#bGrund', bg).value.trim(), mail: gewaehlt.mail }); }
+      catch (e) { $('#bFehler', bg).textContent = 'Nicht gespeichert: ' + e.message; return false; }
+    }]], {
+      beimOeffnen: bg => {
+        const zeigen = liste => {
+          $('#bTreffer', bg).innerHTML = liste.map((u, i) => `<button data-i="${i}"${gewaehlt === u ? ' class="an"' : ''}><span class="foto" style="--g:32px">${esc(initialen(u.name))}</span><span><b>${esc(u.name)}</b><small>${esc(u.mail || '')}${u.klasse ? ' · ' + esc(u.klasse) : ''}${u.lernprofi ? ' · Lernprofi' : ''}</small></span></button>`).join('');
+          $('#bTreffer', bg).onclick = e => { const b = e.target.closest('[data-i]'); if (!b) return; gewaehlt = liste[+b.dataset.i]; zeigen(liste); };
+        };
+        $('#bSuche', bg).addEventListener('input', e => {
+          clearTimeout(suchT); const q = e.target.value.trim().toLowerCase();
+          const lokal = D.profis.filter(p => q.length > 1 && (p.name.toLowerCase().includes(q) || p.mail.includes(q))).slice(0, 6).map(p => ({ name: p.name, mail: p.mail, nameId: p.nameId, klasse: p.klasse, lernprofi: true }));
+          zeigen(lokal);
+          suchT = setTimeout(() => api.nutzerSuchen(q).then(v => zeigen([...lokal, ...v.filter(u => !lokal.some(l => l.mail === u.mail))])).catch(() => { }), 300);
+        });
+        setTimeout(() => $('#bSuche', bg).focus(), 30);
+      },
+    });
+  if (r && typeof r === 'object') { D.bl.sort((a, c) => sortDe(a.name, c.name)); S.blSel = r.id; toast(`${r.name} steht jetzt auf der Blacklist.`); blListe(); blDetail(); zaehler(); }
+}
+
+/* =====================================================================
+   Ereignisse
+   ===================================================================== */
+$('#nav').addEventListener('click', e => { const b = e.target.closest('[data-ansicht]'); if (b) ansicht(b.dataset.ansicht); });
+$('#btnLaden').onclick = () => { if (entwurfVerwerfenOk()) { BILD.clear(); profilCache.clear(); neuLaden(); } };
+$('#btnKonto').onclick = async () => {
+  if (D.demo) { D.demo = false; Object.assign(D, { profis: [], bl: [], stand: 0 }); S.sel = null; S.queue = lsLesen('mgr-druckliste', []); BILD.clear(); return M.konto ? neuLaden() : ansicht('start'); }
+  if (await frage('Abmelden', `Angemeldet als <b>${esc(M.konto.username)}</b>. Im HeLP Manager abmelden? (HeLP Desk bleibt angemeldet, solange du dort nicht abmeldest – beide teilen sich die Anmeldung.)`, 'Abmelden')) { await abmelden(); D.profis = []; ansicht('start'); }
+};
+document.addEventListener('click', async e => {
+  const a = e.target.closest('[data-a]')?.dataset.a; const p = aktProfi();
+  if (e.target.closest('[data-zum-profi]')) { e.preventDefault(); S.sel = e.target.closest('[data-zum-profi]').dataset.zumProfi; return ansicht('profis'); }
+  const zeige = e.target.closest('[data-zeige]');
+  if (zeige && S.ansicht === 'ausgabe' && !e.target.closest('.dlg-bg')) { S.scan = { id: zeige.dataset.zeige }; trefferZeigen(); return $('#scan').focus(); }
+  if (!a || e.target.closest('.dlg-bg')) return;
+  switch (a) {
+    case 'laden': return neuLaden();
+    case 'demo': D.demo = true; S.queue = []; return neuLaden();
+    case 'anmelden': try { await anmelden(); } catch (err) { toast(err.message, 'err'); } if (M.konto) neuLaden(); return;
+    case 'schluessel': {
+      try { const cfg = schluesselLesen($('#schluessel').value); lsSchreiben('help-m365', { ...cfg, seit: Date.now() }); M.cfg = cfg; M.laden = null; toast(`Verbunden mit ${cfg.schule}.`, 'ok'); await pcaHolen().catch(() => { }); if (M.konto) return neuLaden(); return startZeigen(); }
+      catch (err) { $('#schlFehler').textContent = err.message; } return;
+    }
+    case 'neu': return neuerLernprofi();
+    case 'zurAusgabe': return ansicht('ausgabe');
+    case 'liste': if (!entwurfVerwerfenOk()) return; S.sel = null; profisListe(); return profiDetail();
+    case 'speichern': return speichern();
+    case 'verwerfen': S.entwurf = {}; return profiDetail();
+    case 'queue': if (!p) return; if (S.queue.some(q => q.id === p.id)) { S.queue = S.queue.filter(q => q.id !== p.id); queueSpeichern(); toast('Aus der Druckliste genommen.'); } else { inQueue([p.id]); toast(`${p.name} liegt in der Druckliste.`); } return profiDetail();
+    case 'loeschen': {
+      if (!p || !await frage('Lernprofi löschen', `Soll <b>${esc(p.name)}</b> wirklich gelöscht werden? Das lässt sich nur über den Papierkorb der SharePoint-Seite rückgängig machen.`, 'Löschen', 'gefahr voll')) return;
+      try { await api.loeschen(p); S.sel = null; S.entwurf = {}; S.queue = S.queue.filter(q => q.id !== p.id); queueSpeichern(); toast(`${p.name} gelöscht.`); } catch (err) { toast('Nicht gelöscht: ' + err.message, 'err'); }
+      profisListe(); return profiDetail();
+    }
+    case 'gedruckt': {
+      const neu = e.target.checked;
+      try { await api.setzen(p, { gedruckt: neu }); } catch (err) { toast('Nicht gespeichert: ' + err.message, 'err'); }
+      profisListe(); return profiDetail();
+    }
+    case 'einlesen': {
+      const f = $('[data-f=uid]'); f.value = ''; S.entwurf.uid = ''; f.focus();
+      $('#uidZeile').classList.add('scan'); $('#uidHinweis').className = 'hinweis warn'; $('#uidHinweis').textContent = 'Jetzt die Karte an den Leser halten …';
+      return;
+    }
+    case 'ausgeben': case 'zuruecknehmen': if (p && await ausgeben(p, a === 'zuruecknehmen')) { profisListe(); profiDetail(); } return;
+    case 'ersatz': return p && ersatzausweis(p);
+    case 'unterschreiben': return p && unterschriftDialog(p);
+    case 'ustWeg': if (p && await frage('Unterschrift entfernen', 'Die gespeicherte Unterschrift wird gelöscht.', 'Entfernen', 'gefahr voll')) { try { await api.dateiLoeschen(`Unterschriften/${p.id}.png`); } catch (err) { return toast(err.message, 'err'); } bildVergessen('ust:' + p.id); profiDetail(); } return;
+    case 'kamera': return p && kameraDialog(p);
+    case 'fotoWeg': if (p) { try { await api.dateiLoeschen(`Fotos/${p.id}.jpg`); } catch (err) { return toast(err.message, 'err'); } bildVergessen('kfoto:' + p.id); bildVergessen('efoto:' + p.id); profiDetail(); } return;
+    case 'einzeldruck': return p && drucken([S.queue.find(q => q.id === p.id) || { id: p.id }]);
+    case 'scanAusgeben': case 'scanZurueck': { const q = D.profis.find(x => x.id === S.scan?.id); if (q && await ausgeben(q, a === 'scanZurueck')) { ausgabeZeigen(); } $('#scan').focus(); return; }
+    case 'scanOeffnen': S.sel = S.scan?.id; return ansicht('profis');
+    case 'zuordnen': return zuordnenDialog(S.scan.unbekannt);
+    case 'blListe': S.blSel = null; blListe(); return blDetail();
+    case 'blSpeichern': { const b = D.bl.find(x => x.id === S.blSel); if (!b) return; try { await api.blSetzen(b, { grund: $('#blGrund').value.trim() }); toast('Gespeichert.', 'ok'); } catch (err) { toast('Nicht gespeichert: ' + err.message, 'err'); } return blListe(); }
+    case 'blLoeschen': {
+      const b = D.bl.find(x => x.id === S.blSel);
+      if (!b || !await frage('Von der Blacklist nehmen', `<b>${esc(b.name)}</b> von der Blacklist nehmen?`, 'Entfernen', 'gefahr voll')) return;
+      try { await api.blLoeschen(b); S.blSel = null; toast('Entfernt.'); } catch (err) { toast('Nicht gelöscht: ' + err.message, 'err'); }
+      blListe(); blDetail(); return zaehler();
+    }
+  }
+});
+// Lernprofis-Liste
+$('#suche').addEventListener('input', e => { S.suche = e.target.value; profisListe(); });
+$('#klasse').addEventListener('change', e => { S.klasse = e.target.value; profisListe(); });
+$('#filter').addEventListener('click', e => { const b = e.target.closest('[data-filter]'); if (b) { S.filter = b.dataset.filter; profisListe(); } });
+$('#alleWahl').addEventListener('change', e => { gefiltert().forEach(p => e.target.checked ? S.wahl.add(p.id) : S.wahl.delete(p.id)); profisListe(); });
+$('#wahlDruck').onclick = () => { const n = inQueue([...S.wahl]); S.wahl.clear(); profisListe(); toast(n ? `${n} Lernprofi${n === 1 ? '' : 's'} in die Druckliste gelegt.` : 'Waren schon alle in der Druckliste.'); };
+$('#btnNeu').onclick = neuerLernprofi;
+$('#eintraege').addEventListener('click', e => {
+  const w = e.target.closest('[data-wahl]');
+  if (w) { w.checked ? S.wahl.add(w.dataset.wahl) : S.wahl.delete(w.dataset.wahl); return profisListe(); }
+  const k = e.target.closest('[data-profi]'); if (!k) return;
+  if (S.sel !== k.dataset.profi) { if (!entwurfVerwerfenOk()) return; S.sel = k.dataset.profi; }
+  $$('.eintrag', $('#eintraege')).forEach(x => x.classList.toggle('an', x === k)); profiDetail(); $('#detail').scrollTop = 0;
+});
+$('#eintraege').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('[data-profi]')) e.target.click(); });
+// Detail: Eingaben
+$('#detail').addEventListener('input', e => {
+  const f = e.target.dataset.f; if (!f) return;
+  const p = aktProfi(); S.entwurf[f] = e.target.value;
+  e.target.classList.toggle('geaendert', (f === 'uid' ? normUid(e.target.value) : e.target.value) !== p[f]);
+  if (f === 'uid') { const h = $('#uidHinweis'), n = normUid(e.target.value), andere = uidVergeben(n, p); h.className = 'hinweis ' + (andere ? 'err' : n !== p.uid ? 'warn' : ''); h.textContent = andere ? `⚠ Diese UID hat schon ${andere.name}` : n !== p.uid ? '● noch nicht gespeichert – Enter oder „Speichern“' : 'Gespeichert.'; }
+  const hat = entwurfGeaendert(p), leiste = $('.speicherleiste', $('#detail'));
+  if (hat && !leiste) $('#detail').insertAdjacentHTML('beforeend', `<div class="speicherleiste"><span>Ungespeicherte Änderungen</span><button class="btn" data-a="verwerfen">Verwerfen</button><button class="btn prim" data-a="speichern">Speichern</button></div>`);
+  if (!hat) leiste?.remove();
+});
+$('#detail').addEventListener('change', e => { if (e.target.dataset.a === 'fotoDatei' && e.target.files[0] && aktProfi()) fotoDatei(aktProfi(), e.target.files[0]); });
+$('#detail').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset.f === 'uid') { e.preventDefault(); $('#uidZeile')?.classList.remove('scan'); speichern(); } });
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 's' && S.ansicht === 'profis') { e.preventDefault(); speichern(); }
+  if (e.key === '/' && !e.target.closest('input,textarea,select') && S.ansicht === 'profis') { e.preventDefault(); $('#suche').focus(); }
+});
+// Druck
+$('#format').addEventListener('click', e => { const b = e.target.closest('[data-format]'); if (b) { S.format = b.dataset.format; lsSchreiben('mgr-format', S.format); druckZeigen(); } });
+$('#druckLeeren').onclick = async () => { if (S.queue.length && await frage('Druckliste leeren', 'Alle Karten aus der Druckliste nehmen?', 'Leeren')) { S.queue = []; queueSpeichern(); druckZeigen(); } };
+$('#druckAlleOffen').onclick = () => { const n = inQueue(D.profis.filter(p => !p.gedruckt && p.status !== 'Abgelehnt' && !aufBlacklist(p)).map(p => p.id)); toast(`${n} hinzugefügt.`); druckZeigen(); };
+$('#druckGenehmigt').onclick = () => { const n = inQueue(D.profis.filter(p => p.status === 'Genehmigt' && !p.gedruckt && !p.uid && !aufBlacklist(p)).map(p => p.id)); toast(`${n} hinzugefügt.`); druckZeigen(); };
+$('#vorlage').onclick = vorlageDialog;
+$('#btnDrucken').onclick = () => drucken(S.queue);
+$('#druckEintraege').addEventListener('click', e => { const w = e.target.closest('[data-qweg]'); if (w) { S.queue = S.queue.filter(q => q.id !== w.dataset.qweg); queueSpeichern(); druckZeigen(); } });
+$('#druckEintraege').addEventListener('change', e => {
+  const i = e.target.closest('[data-qname]'); if (!i) return;
+  const q = S.queue.find(x => x.id === i.dataset.qname); if (!q) return;
+  q.name = i.value.trim() || undefined; queueSpeichern(); druckZeigen();
+});
+// Ausgabe: Kartenleser tippt die UID und Enter
+$('#scan').addEventListener('keydown', async e => {
+  if (e.key !== 'Enter') return;
+  e.preventDefault();
+  const v = e.target.value; e.target.value = '';
+  // Zweimal Enter (bzw. dieselbe Karte erneut) bestätigt die Ausgabe
+  const p = D.profis.find(x => x.id === S.scan?.id);
+  if (!v.trim() && p && zustand(p)[0] === 'abholbereit') { if (await ausgeben(p)) ausgabeZeigen(); return; }
+  if (v.trim() && p && p.uid && normUid(v).toLowerCase() === p.uid.toLowerCase() && zustand(p)[0] === 'abholbereit') { if (await ausgeben(p)) ausgabeZeigen(); return; }
+  scanSuchen(v);
+});
+$('#vAusgabe').addEventListener('click', e => { if (!e.target.closest('button,input,a,[data-zeige]')) $('#scan').focus(); });
+// Blacklist
+$('#blSuche').addEventListener('input', e => { S.blSuche = e.target.value; blListe(); });
+$('#blNeu').onclick = blNeu;
+$('#blEintraege').addEventListener('click', e => { const b = e.target.closest('[data-bl]'); if (b) { S.blSel = b.dataset.bl; blListe(); blDetail(); } });
+window.addEventListener('beforeunload', e => { if (entwurfGeaendert(aktProfi())) { e.preventDefault(); e.returnValue = ''; } });
+
+/* =====================================================================
+   Demo (ohne Anmeldung, nichts wird gespeichert)
+   ===================================================================== */
+const demoDateien = new Map();
+const demoVerzeichnis = ['Lea Hoffmann', 'Jonas Becker', 'Mia Schulz', 'Elias Wagner', 'Emma Koch', 'Noah Richter', 'Hannah Klein', 'Paul Wolf'].map(n => ({ name: n, mail: n.toLowerCase().replace(' ', '.').replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue') + '@schule.example' }));
+function demoLaden() {
+  const namen = [['Aylin Demir', 'BFS24a', 'Genehmigt', 'aus'], ['Ben Fischer', 'BFS24a', 'Genehmigt', 'abhol'], ['Clara Neumann', 'BFS24b', 'Genehmigt', 'neu'], ['David Krüger', 'BFS24b', 'Offen', 'neu'],
+    ['Emilia Hartmann', 'FOS12', 'Genehmigt', 'gedruckt'], ['Finn Schröder', 'FOS12', 'Genehmigt', 'abhol'], ['Greta Lange', 'BG11', 'Abgelehnt', 'neu'], ['Hamza Yilmaz', 'BG11', 'Genehmigt', 'aus'],
+    ['Ida Braun', 'BFS24a', 'Genehmigt', 'neu'], ['Jakob Zimmermann', 'FOS12', 'Offen', 'neu'], ['Klara Vogel', 'BG11', 'Genehmigt', 'gedruckt'], ['Luis Meyer', 'BFS24b', 'Genehmigt', 'abhol']];
+  D.nutzer = new Map([['1', { name: 'Frau Peters', mail: 'peters@schule.example' }], ['2', { name: 'Herr Busch', mail: 'busch@schule.example' }]]);
+  D.nachMail = new Map([['peters@schule.example', '1'], ['busch@schule.example', '2']]); D.ich = '1';
+  const t = Date.now();
+  D.profis = namen.map(([n, k, s, z], i) => ({
+    id: String(100 + i), nameId: String(10 + i), name: n, mail: n.toLowerCase().replace(' ', '.').replace(/ü/g, 'ue').replace(/ö/g, 'oe') + '@schule.example', klasse: k, lk: i % 3 ? '1' : '2', status: s,
+    strike: i === 7 ? 'Strike 1' : '', bem: '', gedruckt: z !== 'neu', uid: z === 'abhol' || z === 'aus' ? String(4000123400 + i * 7) : '',
+    ausgegeben: z === 'aus' ? new Date(t - i * 864e5).toISOString() : '', benachrichtigt: z === 'abhol' || z === 'aus' ? new Date(t - (i + 1) * 864e5).toISOString() : '',
+    bildRef: '', ustRef: '', erstellt: new Date(t - 30 * 864e5).toISOString(), von: 'Frau Peters', demoOhneVorname: i === 9,
+  }));
+  D.bl = [{ id: '900', nameId: '', titel: 'Tom Berger', name: 'Tom Berger', mail: 'tom.berger@schule.example', grund: 'Mehrfach Absprachen im Selbstlernraum nicht eingehalten (Konferenzbeschluss 03.11.).', erstellt: new Date(t - 40 * 864e5).toISOString(), von: 'Frau Peters' }];
+  demoVerzeichnis.push({ name: 'Tom Berger', mail: 'tom.berger@schule.example' });
+  D.listen = { lp: 'demo', bl: 'demo' };
+  return warte(250);
+}
+
+/* =====================================================================
+   Start
+   ===================================================================== */
+(async () => {
+  if (BETA) $('#betaSchild').classList.remove('hidden');
+  const url = new URL(location.href), key = url.searchParams.get('teams');
+  if (key) {
+    url.searchParams.delete('teams'); history.replaceState(null, '', url.pathname + url.search + url.hash);
+    try { const cfg = schluesselLesen(key); lsSchreiben('help-m365', { ...cfg, seit: Date.now() }); M.cfg = cfg; toast(`Verbunden mit ${cfg.schule}.`, 'ok'); } catch (e) { toast(e.message, 'err'); }
+  }
+  if (new URL(location.href).searchParams.has('demo')) { D.demo = true; S.queue = []; return neuLaden(); }
+  if (M.cfg && M365_MOEGLICH) { try { await pcaHolen(); } catch (e) { console.warn('Microsoft 365', e); } }
+  if (M.konto) neuLaden(); else ansicht('start');
+  if ('serviceWorker' in navigator && document.querySelector('meta[name=help-webapp]')) navigator.serviceWorker.register('sw.js').catch(e => console.warn('Offline-Speicher', e));
+})();
+</script>
+</body>
+</html>

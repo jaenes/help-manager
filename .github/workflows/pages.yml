@@ -1,0 +1,63 @@
+# Baut Live (Branch main) und Beta (Branch beta) und veröffentlicht beide auf GitHub Pages:
+#   Live: https://jaenes.github.io/help-manager/
+#   Beta: https://jaenes.github.io/help-manager/beta/
+name: Veröffentlichen
+
+on:
+  push:
+    branches: [main, beta]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+  actions: write
+
+jobs:
+  # Pages veröffentlicht nur von main aus; ein Push auf beta stößt den Lauf auf main an, der beide baut.
+  anstossen:
+    if: github.ref == 'refs/heads/beta'
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh workflow run pages.yml --ref main --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  veroeffentlichen:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: pages
+      cancel-in-progress: true
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: live
+      - uses: actions/checkout@v4
+        id: beta
+        continue-on-error: true
+        with:
+          ref: beta
+          path: beta
+      - name: Live bauen
+        run: python3 live/werkzeuge/bauen.py --ziel _site
+      - name: Beta bauen
+        run: |
+          if [ -f beta/werkzeuge/bauen.py ]; then
+            python3 beta/werkzeuge/bauen.py --beta --ziel _site/beta
+          else
+            echo "Kein Branch beta – nur Live."
+          fi
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+      - name: Kurz warten
+        run: sleep 15
+      - id: deploy
+        uses: actions/deploy-pages@v4
