@@ -185,7 +185,8 @@ textarea.feld{min-height:90px;resize:vertical}
 .karte .k-titel{position:absolute;left:41mm;top:10.6mm;right:1mm;font-weight:900;font-size:3.65mm;line-height:1;letter-spacing:-.02mm;color:#000;white-space:nowrap;overflow:hidden}
 .karte .k-z{position:absolute;left:41mm;right:1.5mm;display:flex;gap:1.2mm;align-items:baseline;white-space:nowrap;line-height:1}
 .karte .k-z span{color:#747474;font-weight:800;font-size:2.8mm;flex:none}
-.karte .k-z b{font-weight:800;font-size:2.8mm;color:#333;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.karte .k-z b{font-weight:800;font-size:2.8mm;color:#333;overflow:hidden;text-overflow:ellipsis;min-width:0;line-height:1.35}
+/* line-height 1.35: sonst schneidet overflow:hidden die Unterlängen (g, j, p, q, y) ab */
 .karte .k-z.k-lk span,.karte .k-z.k-lk b{font-size:2.2mm}
 .karte .k-z.k-lk{gap:.4mm}
 .karte .k-ust{position:absolute;left:45mm;top:30mm;width:28mm;height:5.6mm;display:flex;align-items:center;justify-content:center}
