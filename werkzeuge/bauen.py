@@ -27,6 +27,9 @@ titel = '<title>HeLP Manager</title>'
 assert titel in seite
 with open(os.path.join(wz, 'manifest.webmanifest'), encoding='utf-8') as f:
     manifest = json.load(f)
+# Eindeutige App-Kennung: Chrome löst "id" gegen den Ursprung auf (jaenes.github.io), nicht gegen den Ordner –
+# mit "./" hielte Chrome den Manager für dieselbe App wie HeLP Desk und böte ein „Update“ von HeLP Desk an.
+manifest['id'] = '/help-manager/beta/' if arg.beta else '/help-manager/'
 if arg.beta:
     manifest['name'] = 'HeLP Manager Beta'
     manifest['short_name'] = 'Manager Beta'
