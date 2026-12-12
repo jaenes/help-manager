@@ -44,6 +44,9 @@ for n in ('logo.png', 'karte-hintergrund.jpg', 'schullogo.png'):
 version = hashlib.sha256((seite + manifest_txt + kanal + desk).encode('utf-8')).hexdigest()[:12]
 metas = ['<meta name="help-webapp" content="1">', f'<meta name="help-kanal" content="{kanal}">',
          f'<meta name="help-desk" content="{desk}">', f'<meta name="help-version" content="{version}">']
+# Manifest mit Version in der Adresse: GitHub Pages lässt Dateien 10 Minuten im Browser-Cache – sonst sähe Chrome nach einer Änderung noch das alte.
+assert 'href="manifest.webmanifest"' in seite
+seite = seite.replace('href="manifest.webmanifest"', f'href="manifest.webmanifest?v={version}"', 1)
 with open(os.path.join(ziel, 'index.html'), 'w', encoding='utf-8') as f:
     f.write(seite.replace(titel, titel + '\n' + '\n'.join(metas), 1))
 with open(os.path.join(wz, 'sw.js'), encoding='utf-8') as f:
