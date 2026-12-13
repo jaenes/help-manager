@@ -118,6 +118,14 @@ select.wahl{border:0;border-radius:10px;padding:9px 9px;background:#EFEDF3;font-
 .st{width:9px;height:9px;border-radius:50%;display:inline-block;flex:none}
 .st-Offen{background:#A9A4B4}.st-Genehmigt{background:var(--pink)}.st-Abgelehnt{background:var(--err)}
 .bl-mark{color:var(--err);font-weight:800}
+.treffer-liste button.bl{background:#FFF1F1}
+.treffer-liste button.bl:hover,.treffer-liste button.bl.an{background:#FFE1E1}
+.bl-info{padding:8px 10px;border-radius:10px;background:#FFF1F1;font-size:13px;line-height:1.4}
+.bl-info small{display:block;color:var(--muted);margin-top:2px}
+.bl-box{border:1.5px solid var(--err);background:#FFF5F5;border-radius:12px;padding:10px 12px;margin:0 0 12px;font-size:13px;line-height:1.45}
+.bl-box b{color:var(--err);font-size:14px}
+.bl-box p{margin:4px 0}
+.bl-box small{display:block;color:var(--muted);margin-top:3px}
 .leer-hinweis{display:grid;place-items:center;text-align:center;color:var(--muted);padding:60px 20px;gap:10px;font-size:15px}
 .leer-hinweis b{color:var(--text);font-size:17px}
 .leer-hinweis svg{width:64px;height:64px;color:#D9D3E3}
@@ -590,6 +598,12 @@ function zustand(p) {
   if (p.gedruckt) return ['gedruckt', 'UID fehlt'];
   return ['neu', 'zu drucken'];
 }
+// Name zum Vergleichen: klein, ohne Klassen-Kürzel vorn (z. B. „BGY24 Al Matheb Huda“), einzelne Wörter
+const nameWoerter = n => String(n || '').replace(/^\s*[A-ZÄÖÜ]{2,}\d+\w*\s+/, '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-zß]+/).filter(w => w.length > 1);
+const gleicherName = (a, b) => { const x = nameWoerter(a), y = nameWoerter(b); if (x.length < 2 || y.length < 2) return false; const [k, g] = x.length <= y.length ? [x, y] : [y, x]; return k.every(w => g.includes(w)); };
+// Steht jemand (aus der Office-365-Suche) auf der Blacklist? Nach E-Mail, Person oder Name
+const blFuer = u => D.bl.find(b => (b.mail && u.mail && b.mail === u.mail) || (b.nameId && b.nameId === D.nachMail.get(u.mail)))
+  || D.bl.find(b => gleicherName(b.name, u.name) || (b.titel && gleicherName(b.titel, u.name)));
 const aufBlacklist = p => D.bl.find(b => (b.nameId && b.nameId === p.nameId) || (b.mail && p.mail && b.mail === p.mail) || (!b.nameId && b.titel && b.titel.toLowerCase().includes(p.name.toLowerCase())));
 
 const api = {
@@ -621,7 +635,8 @@ const api = {
       graphAlle(`${b}${lp.id}/items?$top=999&$select=id,createdDateTime,createdBy&$expand=fields($select=${sel})`),
       bl ? graphAlle(`${b}${bl.id}/items?$top=999&$select=id,createdDateTime,createdBy&$expand=fields($select=${selB})`) : [],
     ]);
-    const fehlend = [...new Set(items.flatMap(it => [it.fields?.[lesefeld(D.F.lk || { name: '' })], it.fields?.[lesefeld(D.F.name || { name: '' })]]).filter(id => id != null && !D.nutzer.has(String(id))).map(String))];
+    const fehlend = [...new Set([...items.flatMap(it => [it.fields?.[lesefeld(D.F.lk || { name: '' })], it.fields?.[lesefeld(D.F.name || { name: '' })]]),
+      ...blItems.map(it => it.fields?.[lesefeld(D.FB.name || { name: '' })])].filter(id => id != null && !D.nutzer.has(String(id))).map(String))];
     if (fehlend.length && nu) await Promise.all(fehlend.slice(0, 300).map(id => eingereiht(() => graph(`${b}${nu.id}/items/${id}?$expand=fields($select=Title,EMail)`)
       .then(n => D.nutzer.set(id, { name: n.fields?.Title || '', mail: String(n.fields?.EMail || '').toLowerCase() })))));
     if (fehlend.length) D.nachMail = new Map([...D.nutzer].filter(([, n]) => n.mail).map(([id, n]) => [n.mail, id]));
@@ -997,6 +1012,7 @@ async function neuerLernprofi() {
       if (!gewaehlt) { f.textContent = 'Bitte zuerst eine:n Lernende:n auswählen.'; return false; }
       const da = D.profis.find(p => p.mail && p.mail === gewaehlt.mail);
       if (da) { f.textContent = `${da.name} ist schon als Lernprofi erfasst.`; return false; }
+      if (gewaehlt.bl && !await frage('Trotz Blacklist anlegen?', `<b>${esc(gewaehlt.name)}</b> steht auf der Blacklist${gewaehlt.bl.grund ? `:<br><i>${esc(gewaehlt.bl.grund)}</i>` : '.'}<br><br>Trotzdem als Lernprofi anlegen? Der Eintrag auf der Blacklist bleibt bestehen – entferne ihn dort, wenn die Sperre aufgehoben ist.`, 'Trotzdem anlegen', 'gefahr')) return false;
       const nameId = D.nachMail.get(gewaehlt.mail) || '';
       try {
         return await api.anlegen({ ...(nameId ? { name: nameId } : {}), anzeige: gewaehlt.name, mail: gewaehlt.mail, klasse: $('#nKlasse', bg).value.trim(), lk: $('#nLk', bg).value, ...(D.demo ? { name: gewaehlt.name, nameId } : {}) });
@@ -1004,15 +1020,24 @@ async function neuerLernprofi() {
     }]], {
       beimOeffnen: bg => {
         const zeigen = liste => {
-          $('#nTreffer', bg).innerHTML = liste.map((u, i) => {
-            const da = D.profis.find(p => p.mail === u.mail), bl = D.bl.find(b => (b.mail && b.mail === u.mail) || (b.nameId && b.nameId === D.nachMail.get(u.mail)));
-            return `<button data-i="${i}"><span class="foto" style="--g:32px">${esc(initialen(u.name))}</span><span><b>${bl ? '<span class="bl-mark">⚡</span> ' : ''}${esc(u.name)}</b><small>${esc(u.mail)}${da ? ' · schon Lernprofi' : ''}${bl ? ' · auf der Blacklist' : ''}</small></span></button>`;
+          const q = $('#nSuche', bg).value.trim().toLowerCase();
+          // Treffer aus der Blacklist zuerst – auch wenn Office 365 sie (noch) nicht findet
+          const blTreffer = q.length < 2 ? [] : D.bl.filter(b => [b.name, b.titel, b.mail].some(x => String(x || '').toLowerCase().includes(q)));
+          blTreffer.forEach(b => { if (b.mail && !liste.some(u => u.mail === b.mail)) liste.unshift({ name: b.name, mail: b.mail }); });
+          const ohneMail = blTreffer.filter(b => !b.mail && !liste.some(u => blFuer(u) === b));
+          $('#nTreffer', bg).innerHTML = ohneMail.map(b => `<div class="bl-info"><span class="bl-mark">⚡</span> <b>${esc(b.name)}</b> steht auf der Blacklist${b.grund ? ` – ${esc(b.grund)}` : ''}<small>Ohne E-Mail eingetragen – zum Anlegen oben nach Vor- oder Nachnamen suchen.</small></div>`).join('') + liste.map((u, i) => {
+            const da = D.profis.find(p => p.mail === u.mail), bl = blFuer(u);
+            return `<button data-i="${i}"${bl ? ' class="bl"' : ''}><span class="foto" style="--g:32px">${esc(initialen(u.name))}</span><span><b>${bl ? '<span class="bl-mark">⚡</span> ' : ''}${esc(u.name)}</b><small>${esc(u.mail)}${da ? ' · schon Lernprofi' : ''}${bl ? ' · auf der Blacklist' : ''}</small></span></button>`;
           }).join('');
           $('#nTreffer', bg).onclick = e => {
             const b = e.target.closest('[data-i]'); if (!b) return;
-            gewaehlt = liste[+b.dataset.i];
-            const bl = D.bl.find(x => (x.mail && x.mail === gewaehlt.mail) || (x.nameId && x.nameId === D.nachMail.get(gewaehlt.mail)));
-            $('#nGewaehlt', bg).innerHTML = `<div class="warnung ${bl ? 'rot' : 'gelb'}" style="background:${bl ? '' : '#F2FBF5'};border-color:${bl ? '' : '#9AD9B4'};color:${bl ? '' : '#14532D'};margin:0 0 12px"><div><b>${esc(gewaehlt.name)}</b>${esc(gewaehlt.mail)}${bl ? `<br><b>⚡ Steht auf der Blacklist – bitte Rücksprache halten!</b>${esc(bl.grund)}` : ''}${!D.demo && !D.nachMail.get(gewaehlt.mail) ? '<br><span class="hinweis">Noch nicht auf der HeLP-Seite bekannt: Name und E-Mail werden als Text gespeichert, die Personenspalte bleibt leer.</span>' : ''}</div></div>`;
+            gewaehlt = { ...liste[+b.dataset.i] };
+            const bl = blFuer(gewaehlt); gewaehlt.bl = bl || null;
+            const anlegen = $$('.dlg-knoepfe button', bg).at(-1); anlegen.textContent = bl ? 'Trotzdem anlegen …' : 'Lernprofi anlegen'; anlegen.classList.toggle('gefahr', !!bl); anlegen.classList.toggle('voll', !!bl); anlegen.classList.toggle('prim', !bl);
+            $('#nGewaehlt', bg).innerHTML = bl ? `<div class="bl-box"><b>⚡ ${esc(gewaehlt.name)} steht auf der Blacklist</b>
+              <p>${bl.grund ? esc(bl.grund) : 'Ohne Begründung eingetragen.'}</p>
+              <small>${[bl.von && 'eingetragen von ' + esc(bl.von), bl.erstellt && 'am ' + new Date(bl.erstellt).toLocaleDateString('de-DE')].filter(Boolean).join(' ')}${bl.name !== gewaehlt.name ? ` · Eintrag: „${esc(bl.name)}“` : ''}</small>
+              <small>Du kannst den Lernprofi trotzdem anlegen – zum Beispiel, wenn die Sperre aufgehoben ist. Sonst brich ab.</small></div>` : `<div class="warnung ${bl ? 'rot' : 'gelb'}" style="background:${bl ? '' : '#F2FBF5'};border-color:${bl ? '' : '#9AD9B4'};color:${bl ? '' : '#14532D'};margin:0 0 12px"><div><b>${esc(gewaehlt.name)}</b>${esc(gewaehlt.mail)}${bl ? `<br><b>⚡ Steht auf der Blacklist – bitte Rücksprache halten!</b>${esc(bl.grund)}` : ''}${!D.demo && !D.nachMail.get(gewaehlt.mail) ? '<br><span class="hinweis">Noch nicht auf der HeLP-Seite bekannt: Name und E-Mail werden als Text gespeichert, die Personenspalte bleibt leer.</span>' : ''}</div></div>`;
             $$('button', $('#nTreffer', bg)).forEach(x => x.classList.toggle('an', x === b));
             const kl = $('#nKlasse', bg); if (!kl.value) { const m = gewaehlt.name.match(/^([A-ZÄÖÜ]{2,}\d+\w*)\s/); if (m) kl.value = m[1]; }
           };
