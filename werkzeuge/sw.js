@@ -1,7 +1,7 @@
 // HeLP Manager · Offline-Speicher (nur, damit sich die App installieren lässt und schnell startet)
 // Zuerst aus dem Netz (immer die neueste Version), ohne Netz aus dem Speicher.
 const CACHE = 'help-manager-__KANAL__-__VERSION__';
-const DATEIEN = ['./', './index.html', './manifest.webmanifest', './logo.png', './karte-hintergrund.jpg', './schullogo.png', './icons/icon-192.png', './icons/icon-512.png', './icons/favicon-64.png', './icons/apple-touch-icon.png'];
+const DATEIEN = ['./', './index.html', './manifest.webmanifest', './neuigkeiten.json', './logo.png', './karte-hintergrund.jpg', './schullogo.png', './icons/icon-192.png', './icons/icon-512.png', './icons/favicon-64.png', './icons/apple-touch-icon.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(DATEIEN.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });

@@ -59,6 +59,22 @@ nav button i.pink{background:var(--pink);color:#fff}
 .btn.gefahr.voll{background:var(--err);border-color:var(--err);color:#fff}
 .btn.ghost{border-color:transparent;background:transparent}
 .btn.ghost:hover{background:#F1F0F5}
+/* Update-Meldung und „Was ist neu?“ wie in HeLP Desk */
+.update-karte{position:fixed;right:18px;bottom:18px;z-index:61;width:340px;max-width:calc(100vw - 36px);background:#fff;border:1px solid #E4E1EA;border-left:4px solid #FE0176;border-radius:10px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,.16);display:flex;flex-direction:column;gap:5px;font-size:13px}
+.update-karte span{color:#6B6878;line-height:1.4}
+.update-karte div{display:flex;gap:6px;flex-wrap:wrap;margin-top:5px}
+.update-karte .btn{padding:5px 10px;font-size:12.5px}
+.neuigkeiten h4{margin:12px 0 5px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#6B6878}
+.neuigkeiten h4:first-child{margin-top:0}
+.neuigkeiten ul{margin:0;padding-left:0;list-style:none;display:flex;flex-direction:column;gap:6px}
+.neuigkeiten li{line-height:1.45;font-size:13px}
+.neu-tag{display:inline-block;font-size:11px;font-weight:700;color:#FE0176;background:#FFE9F3;border-radius:5px;padding:1px 6px;margin-right:6px}
+.neu-tag.fix{color:#1B7F4B;background:#E3F5EA}
+.version-box{margin:0 0 12px;padding:8px 10px;background:#F7F6FA;border-radius:10px;font-size:13px;line-height:1.5}
+.version-box span{color:var(--muted)}
+.version-box button{display:block;margin-top:4px;border:0;background:none;padding:0;color:var(--pink);font-weight:600;text-decoration:underline;cursor:pointer;font-size:12.5px}
+.start-version{margin-top:14px;font-size:12px;color:var(--muted)}
+.start-version button{border:0;background:none;padding:0;color:var(--pink);font-weight:600;text-decoration:underline;cursor:pointer;font-size:12px}
 .btn.klein{padding:5px 9px;font-size:12.5px;border-radius:8px}
 .btn.gross{padding:13px 20px;font-size:16px;border-radius:13px}
 .btn.icon{padding:7px 9px}
@@ -809,6 +825,7 @@ function startZeigen() {
         <div class="knopfreihe"><button class="btn prim gross" data-a="schluessel">Verbinden</button></div>`
       : `<div class="knopfreihe"><button class="btn prim gross" data-a="anmelden">Mit dem Schulkonto anmelden</button></div><p class="hinweis" style="margin-top:12px">${esc(M.cfg.schule)} · Anmeldung wie in HeLP Desk</p>`}
     <div class="knopfreihe" style="margin-top:18px"><button class="btn ghost" data-a="demo">Ohne Anmeldung als Demo ansehen</button></div>
+    <div class="version-box" style="margin:18px 0 0;text-align:left">${versionHTML()}</div>
   </div></div>`;
 }
 
@@ -1304,7 +1321,7 @@ $('#nav').addEventListener('click', e => { const b = e.target.closest('[data-ans
 $('#btnLaden').onclick = () => { if (entwurfVerwerfenOk()) { BILD.clear(); profilCache.clear(); neuLaden(); } };
 $('#btnKonto').onclick = async () => {
   if (D.demo) { D.demo = false; Object.assign(D, { profis: [], bl: [], stand: 0 }); S.sel = null; S.queue = lsLesen('mgr-druckliste', []); BILD.clear(); return M.konto ? neuLaden() : ansicht('start'); }
-  if (await frage('Abmelden', `Angemeldet als <b>${esc(M.konto.username)}</b>. Im HeLP Manager abmelden? (HeLP Desk bleibt angemeldet, solange du dort nicht abmeldest – beide teilen sich die Anmeldung.)`, 'Abmelden')) { await abmelden(); D.profis = []; ansicht('start'); }
+  if (await dialog('Konto', `<div class="version-box">${versionHTML()}</div><p style="margin:4px 0 8px">Angemeldet als <b>${esc(M.konto.username)}</b>. Im HeLP Manager abmelden? (HeLP Desk bleibt angemeldet, solange du dort nicht abmeldest – beide teilen sich die Anmeldung.)</p>`, [['Schließen', '', false], ['Abmelden', 'prim', true]])) { await abmelden(); D.profis = []; ansicht('start'); }
 };
 document.addEventListener('click', async e => {
   const a = e.target.closest('[data-a]')?.dataset.a; const p = aktProfi();
@@ -1464,6 +1481,91 @@ function fremdesFenster() {
   $('#fwTab').onclick = () => { window.open(ziel, '_blank', 'noopener'); location.href = new URL(DESK, location.href).href; };
   $('#fwDesk').onclick = () => { location.href = new URL(DESK, location.href).href; };
   return true;
+}
+
+/* ---------------------------------------------------------------- Updates (wie in HeLP Desk)
+   Neuigkeiten: beim Bauen aus den Commit-Nachrichten erzeugt ([{id, datum, text}], neueste zuerst).
+   Die eigene Liste steckt in der Seite, die der neuen Version liegt in neuigkeiten.json. */
+const metaWert = n => document.querySelector(`meta[name="${n}"]`)?.content || '';
+const EIGENE_NEUIGKEITEN = (() => { try { return JSON.parse($('#help-neuigkeiten')?.textContent || 'null'); } catch { return null; } })();
+const WEB_APP = !!document.querySelector('meta[name=help-webapp]') && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol);
+function neuigkeitenHTML(liste) {
+  const tage = new Map();
+  liste.forEach(n => { if (!tage.has(n.datum)) tage.set(n.datum, []); tage.get(n.datum).push(n); });
+  const datum = d => new Date(d + 'T12:00').toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
+  const eintrag = t => {
+    const m = /^([^:]{2,40}):\s+(.+)$/.exec(t);
+    if (!m) return `<li>${esc(t)}</li>`;
+    const fix = /^fix$/i.test(m[1].trim());
+    return `<li><span class="neu-tag${fix ? ' fix' : ''}">${fix ? 'Behoben' : esc(m[1])}</span>${esc(m[2])}</li>`;
+  };
+  return `<div class="neuigkeiten">${[...tage].map(([d, l]) => `<h4>${esc(datum(d))}</h4><ul>${l.map(n => eintrag(n.text)).join('')}</ul>`).join('')}</div>`;
+}
+// Version der Fassung im Netz (ohne Zwischenspeicher)
+async function versionImNetz() {
+  const html = await fetch('./index.html', { cache: 'no-store' }).then(r => r.ok ? r.text() : '');
+  return (html.match(/<meta name="help-version" content="([^"]+)"/) || [])[1] || '';
+}
+async function updateMelden() {
+  // Der Manager lädt immer zuerst aus dem Netz – meldet der Offline-Speicher eine neue Version, läuft sie evtl. schon
+  try { const v = await versionImNetz(); if (!v || v === metaWert('help-version')) return; } catch { return; }
+  $('.update-karte')?.remove();
+  let neu = null;
+  try {
+    const liste = await fetch('neuigkeiten.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : null);
+    if (Array.isArray(liste)) {
+      const bekannt = new Set((EIGENE_NEUIGKEITEN || []).map(n => n.id));
+      neu = EIGENE_NEUIGKEITEN ? liste.filter(n => !bekannt.has(n.id)) : liste.slice(0, 10);
+    }
+  } catch { }
+  const k = document.createElement('div'); k.className = 'update-karte';
+  k.innerHTML = `<b>Neue Version vom HeLP Manager${BETA ? ' Beta' : ''}</b>
+    <span>${neu?.length ? `${neu.length === 1 ? 'Eine Neuerung' : neu.length + ' Neuerungen'} – schau sie dir an, bevor du aktualisierst.` : 'Eine neue Version ist bereit.'}</span>
+    <div>${neu?.length ? '<button class="btn" data-u="zeigen">Was ist neu?</button>' : ''}<button class="btn prim" data-u="laden">Jetzt aktualisieren</button><button class="btn ghost" data-u="spaeter" title="Die neue Version lädt beim nächsten Start von selbst">Später</button></div>`;
+  k.addEventListener('click', async e => {
+    const a = e.target.closest('[data-u]')?.dataset.u; if (!a) return;
+    if (a === 'spaeter') k.remove();
+    if (a === 'laden') location.reload();
+    if (a === 'zeigen') {
+      const w = await dialog('Was ist neu?', `<p style="margin:0 0 10px;color:var(--muted)">Das ändert sich mit dem Update. Deine Daten liegen in SharePoint und bleiben erhalten.</p>${neuigkeitenHTML(neu)}`,
+        [['Später', '', 'spaeter'], ['Jetzt aktualisieren', 'prim', 'laden']], { breit: true });
+      if (w === 'laden') location.reload();
+      if (w === 'spaeter') { k.remove(); toast('Die neue Version lädt beim nächsten Start von selbst.'); }
+    }
+  });
+  document.body.appendChild(k);
+}
+// Stand = Datum der neuesten Neuerung, dazu die technische Version für Fehlermeldungen
+function versionHTML() {
+  const n = EIGENE_NEUIGKEITEN?.[0];
+  const stand = n ? new Date(n.datum + 'T12:00').toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+  const tech = metaWert('help-version') || 'Einzeldatei';
+  return `<b>HeLP Manager${BETA ? ' Beta' : ''}</b><br>${stand ? `Stand ${esc(stand)} <span title="Technische Version – bei Fehlermeldungen hilfreich">· ${esc(tech)}</span>` : esc(tech)}`
+    + `${WEB_APP ? '<button data-update-suchen>Nach Updates suchen</button>' : ''}${EIGENE_NEUIGKEITEN?.length ? '<button data-neuigkeiten>Was ist neu?</button>' : ''}`;
+}
+async function updateSuchen(knopf) {
+  if (!WEB_APP) return toast('Updates gibt es nur in der Web-App.');
+  if (knopf) { knopf.disabled = true; knopf.textContent = 'Suche …'; }
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (reg) await reg.update().catch(() => { });
+    const v = await versionImNetz();
+    if (v && v !== metaWert('help-version')) { $('.dlg-bg')?.schliessen?.(null); updateMelden(); }
+    else toast('Du hast die neueste Version vom HeLP Manager.', 'ok');
+  } catch (e) { toast('Nach Updates suchen hat nicht geklappt – bist du online? ' + (e.message || ''), 'err'); }
+  finally { if (knopf) { knopf.disabled = false; knopf.textContent = 'Nach Updates suchen'; } }
+}
+document.addEventListener('click', e => {
+  const k = e.target.closest('[data-update-suchen]'); if (k) return updateSuchen(k);
+  if (e.target.closest('[data-neuigkeiten]')) dialog('Was ist neu?', neuigkeitenHTML(EIGENE_NEUIGKEITEN.slice(0, 30)), [['Schließen', 'prim', true]], { breit: true });
+});
+if (WEB_APP) {
+  const warSchonAktiv = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (warSchonAktiv) updateMelden(); });
+  // Läuft der Manager lange offen (z. B. an der Ausgabe), alle 30 Minuten und beim Zurückkehren nachsehen
+  const pruefen = () => navigator.serviceWorker.getRegistration().then(r => r?.update()).catch(() => { });
+  setInterval(pruefen, 30 * 60 * 1000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pruefen(); });
 }
 
 (async () => {
