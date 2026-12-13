@@ -45,8 +45,8 @@ func symbol(_ groesse: CGFloat, rand: CGFloat, rund: Bool, datei: String) {
     print("→", datei)
 }
 
-symbol(192, rand: 0.12, rund: true, datei: "icon-192.png")
-symbol(512, rand: 0.12, rund: true, datei: "icon-512.png")
-symbol(512, rand: 0.2, rund: false, datei: "maskable-512.png")
-symbol(180, rand: 0.08, rund: false, datei: "apple-touch-icon.png")
+symbol(192, rand: 0.07, rund: true, datei: "icon-192.png")
+symbol(512, rand: 0.07, rund: true, datei: "icon-512.png")
+symbol(512, rand: 0.1, rund: false, datei: "maskable-512.png")
+symbol(180, rand: 0.05, rund: false, datei: "apple-touch-icon.png")
 symbol(64, rand: 0.05, rund: true, datei: "favicon-64.png")
