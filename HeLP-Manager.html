@@ -115,6 +115,26 @@ select.wahl{border:0;border-radius:10px;padding:9px 9px;background:#EFEDF3;font-
 .z-abholbereit{background:#FFF3DF;color:#B06800}
 .z-ausgegeben{background:#E5F6EC;color:var(--ok)}
 .z-abgelehnt{background:#FDE8EC;color:var(--err)}
+.z-rookie{background:#E6F7F3;color:#0B7A64}
+.rookie-kasten{background:linear-gradient(160deg,#F1FBF8,#fff 70%);border:1.5px solid #BDE9DD}
+.rookie-kasten p{margin:0 0 10px;line-height:1.5;font-size:14px}
+.stufe-wahl{display:inline-flex;border:1.5px solid #E5E1EC;border-radius:10px;overflow:hidden;flex:none}
+.stufe-wahl button{border:0;background:#fff;padding:6px 12px;font:inherit;font-size:13px;font-weight:600;color:var(--muted);cursor:pointer}
+.stufe-wahl button+button{border-left:1.5px solid #E5E1EC}
+.stufe-wahl button.an[data-stufe=Lernprofi]{background:var(--pink-h);color:var(--pink)}
+.stufe-wahl button.an[data-stufe=Rookie]{background:#E6F7F3;color:#0B7A64}
+.stufe-wahl.klein button{padding:3px 9px;font-size:12px}
+.team-kopf{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;align-items:end}
+.team-kopf .breit{grid-column:1/-1}
+.team-leiste{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0 6px;font-size:13px}
+.team-liste{max-height:min(46vh,430px);overflow:auto;border:1px solid #EEEBF2;border-radius:12px}
+.team-zeile{display:flex;align-items:center;gap:10px;padding:7px 10px;border-bottom:1px solid #F4F2F7}
+.team-zeile:last-child{border-bottom:0}
+.team-zeile.aus{opacity:.55}
+.team-zeile.bl{background:#FFF5F5}
+.team-zeile input[type=checkbox]{width:17px;height:17px;accent-color:var(--pink);flex:none;margin:0}
+.team-zeile .ename small{white-space:normal}
+@media (max-width:640px){.team-kopf{grid-template-columns:1fr}}
 .st{width:9px;height:9px;border-radius:50%;display:inline-block;flex:none}
 .st-Offen{background:#A9A4B4}.st-Genehmigt{background:var(--pink)}.st-Abgelehnt{background:var(--err)}
 .bl-mark{color:var(--err);font-weight:800}
@@ -317,7 +337,7 @@ textarea.feld{min-height:90px;resize:vertical}
             <div class="zeile"><input type="search" class="suche" id="suche" placeholder="🔍 Name, Klasse oder UID" autocomplete="off"><select class="wahl" id="klasse" title="Klasse"></select></div>
             <div class="chips" id="filter"></div>
           </div>
-          <div class="liste-info"><label title="Alle angezeigten auswählen"><input type="checkbox" id="alleWahl"> <span id="anzahl"></span></label><span class="zeile"><button class="btn klein hidden" id="wahlDruck">In die Druckliste</button><button class="btn klein prim" id="btnNeu">+ Lernprofi</button></span></div>
+          <div class="liste-info"><label title="Alle angezeigten auswählen"><input type="checkbox" id="alleWahl"> <span id="anzahl"></span></label><span class="zeile"><button class="btn klein hidden" id="wahlLp" title="Ausgewählte Rookies zu Lernprofis machen">Zu Lernprofis</button><button class="btn klein hidden" id="wahlDruck">In die Druckliste</button><button class="btn klein" id="btnTeam" title="Mehrere Lernende aus einem Team in Microsoft Teams aufnehmen">👥 Aus Team</button><button class="btn klein prim" id="btnNeu">+ Neu</button></span></div>
           <div class="eintraege" id="eintraege"></div>
         </aside>
         <div class="detail-w" id="detail"></div>
@@ -531,6 +551,7 @@ const FELDER_LP = {
   anzeige: ['AnzeigeName', ['AnzeigeName', 'Anzeigename']],
   lk: ['HeLPLehrkraft', ['HeLP Lehrkraft', 'HeLP-Lehrkraft'], 'person'],
   status: ['Status', ['Status']],
+  stufe: ['Stufe', ['Stufe', 'HeLP-Stufe']],
   strike: ['Strike', ['Strike']],
   bem: ['Bemerkungen', ['Bemerkungen']],
   gedruckt: ['Ausweisgedruckt', ['Ausweis gedruckt']],
@@ -580,7 +601,7 @@ function profiAus(it) {
   return {
     id: String(it.id), uid: normUid(w('uid')), nameId, name: String(w('anzeige') || n?.name || 'Ohne Namen').trim(),
     mail: String(w('mail') || n?.mail || '').trim().toLowerCase(), klasse: String(w('klasse') || '').trim(),
-    lk: w('lk') != null ? String(w('lk')) : '', status: String(w('status') || ''), strike: String(w('strike') || ''), bem: String(w('bem') || ''),
+    lk: w('lk') != null ? String(w('lk')) : '', status: String(w('status') || ''), stufe: /^rookie$/i.test(String(w('stufe') || '').trim()) ? 'Rookie' : 'Lernprofi', strike: String(w('strike') || ''), bem: String(w('bem') || ''),
     gedruckt: !!w('gedruckt'), ausgegeben: w('ausgegeben') || '', benachrichtigt: w('benachrichtigt') || '',
     bildRef: w('bild') || '', ustRef: w('ust') || '', erstellt: it.createdDateTime || '', von: it.createdBy?.user?.displayName || '',
   };
@@ -591,7 +612,11 @@ function blAus(it) {
   return { id: String(it.id), nameId, titel: String(w('titel') || ''), name: String(n?.name || w('titel') || 'Ohne Namen'), mail: n?.mail || '', grund: String(w('grund') || ''), erstellt: it.createdDateTime || '', von: it.createdBy?.user?.displayName || '' };
 }
 // Wo steht der Ausweis? neu → gedruckt → abholbereit (UID eingelesen) → ausgegeben
+// Rookies: in HeLP aufgenommen, aber (noch) ohne Lernprofi-Status und ohne Ausweis
+const istRookie = p => p?.stufe === 'Rookie';
+const ROOKIE_SPALTE = { name: 'Stufe', displayName: 'Stufe', description: 'Rookie = in HeLP aufgenommen, noch ohne Lernprofi-Status und Ausweis. Leer = Lernprofi.', choice: { choices: ['Lernprofi', 'Rookie'], displayAs: 'dropDownMenu', allowTextEntry: false } };
 function zustand(p) {
+  if (istRookie(p)) return ['rookie', 'Rookie'];
   if (p.uid && p.ausgegeben) return ['ausgegeben', 'ausgegeben'];
   if (p.uid) return ['abholbereit', 'abholbereit'];
   if (p.status === 'Abgelehnt') return ['abgelehnt', 'abgelehnt'];
@@ -645,15 +670,53 @@ const api = {
   },
   async setzen(p, felder) {
     if (!D.demo) {
+      if (felder.stufe === 'Rookie') await api.stufeSpalte();
       const json = fieldsZuSP(D.F, felder);
       if (Object.keys(json).length) await graph(`/sites/${D.site.id}/lists/${D.listen.lp}/items/${p.id}/fields`, { method: 'PATCH', json });
     }
     Object.assign(p, felder);
   },
+  // Die Spalte „Stufe“ gibt es erst, seit es Rookies gibt – sie wird beim ersten Bedarf angelegt (braucht Sites.Manage.All wie das Punktekonto in HeLP Desk)
+  async stufeSpalte() {
+    if (D.demo || D.F.stufe) return;
+    try {
+      const c = await graph(`/sites/${D.site.id}/lists/${D.listen.lp}/columns`, { scopes: ['Sites.Manage.All'], json: ROOKIE_SPALTE });
+      D.F.stufe = { name: c.name, person: false, choices: c.choice?.choices || null };
+    } catch (e) {
+      throw new Error(`In der Liste „HeLP Lernprofis“ fehlt die Spalte „Stufe“, und sie ließ sich nicht anlegen (${e.message}). Bitte in SharePoint eine Auswahlspalte „Stufe“ mit den Werten „Lernprofi“ und „Rookie“ anlegen und neu laden.`);
+    }
+  },
+  // Teams für die Sammelaufnahme: Kursteams, in denen ich unterrichte, und Teams, in denen ich Mitglied bin
+  async teams() {
+    if (D.demo) return [{ id: 'demo-a', name: 'BFS25a Deutsch', kurs: true }, { id: 'demo-b', name: 'FOS13 Mathematik', kurs: true }];
+    const [kurse, teams] = await Promise.all([
+      graphAlle('/education/me/taughtClasses?$select=id,displayName,externalName', { scopes: ['EduRoster.ReadBasic'] }).catch(e => { console.warn('Kursteams', e); return []; }),
+      graphAlle('/me/joinedTeams?$select=id,displayName', { scopes: ['Team.ReadBasic.All'] }).catch(e => { console.warn('Teams', e); return []; }),
+    ]);
+    const m = new Map();
+    kurse.forEach(k => m.set(k.id, { id: k.id, name: k.displayName || k.externalName || 'Kurs', kurs: true }));
+    teams.forEach(t => { if (!m.has(t.id)) m.set(t.id, { id: t.id, name: t.displayName || 'Team', kurs: false }); });
+    return [...m.values()].sort((a, b) => sortDe(a.name, b.name));
+  },
+  // Nur Lernende: Lehrkräfte des Kursteams (und ich) werden herausgefiltert
+  async teamMitglieder(id) {
+    if (D.demo) { const v = id === 'demo-a' ? ['Aylin Demir', 'Mara Engel', 'Tom Berger', 'Yusuf Kaya', 'Lena Roth', 'Ben Fischer', 'Sophie Graf'] : ['Jakob Zimmermann', 'Nils Ott', 'Rana Aziz', 'Tim Brandt']; return v.map(n => ({ name: n, mail: n.toLowerCase().replace(' ', '.').replace(/ü/g, 'ue').replace(/ö/g, 'oe') + '@schule.example' })); }
+    let v, l;
+    try {
+      [v, l] = await Promise.all([
+        graphAlle(`/education/classes/${id}/members?$select=id,displayName,mail,userPrincipalName`, { scopes: ['EduRoster.ReadBasic'] }),
+        graphAlle(`/education/classes/${id}/teachers?$select=id`, { scopes: ['EduRoster.ReadBasic'] }).catch(() => []),
+      ]);
+    } catch (e) { throw new Error(e.status === 404 || e.status === 403 ? 'Die Mitglieder dieses Teams lassen sich nicht lesen. Das geht nur bei Kursteams (Klassenteams) der Schule.' : e.message); }
+    const lehrkraft = new Set(l.map(u => u.id)); if (M.konto?.localAccountId) lehrkraft.add(M.konto.localAccountId);
+    return v.filter(u => !lehrkraft.has(u.id)).map(u => ({ name: u.displayName || '', mail: String(u.mail || u.userPrincipalName || '').toLowerCase() })).filter(u => u.mail).sort((a, b) => sortDe(a.name, b.name));
+  },
   async anlegen(felder) {
-    if (D.demo) { const p = { id: String(Date.now()), uid: '', nameId: '', name: '', mail: '', klasse: '', lk: '', status: 'Offen', strike: '', bem: '', gedruckt: false, ausgegeben: '', benachrichtigt: '', bildRef: '', ustRef: '', erstellt: new Date().toISOString(), von: 'Demo', ...felder }; D.profis.push(p); return p; }
+    if (D.demo) { const p = { id: String(Date.now()) + Math.random().toString(36).slice(2, 6), uid: '', nameId: '', name: '', mail: '', klasse: '', lk: '', status: 'Offen', stufe: 'Lernprofi', strike: '', bem: '', gedruckt: false, ausgegeben: '', benachrichtigt: '', bildRef: '', ustRef: '', erstellt: new Date().toISOString(), von: 'Demo', ...felder }; D.profis.push(p); return p; }
+    if (felder.stufe === 'Rookie') await api.stufeSpalte();
     const it = await graph(`/sites/${D.site.id}/lists/${D.listen.lp}/items`, { json: { fields: fieldsZuSP(D.F, felder) } });
-    const p = profiAus(it); D.profis.push(p); return p;
+    const p = profiAus(it); if (!p.mail && felder.mail) p.mail = felder.mail; if (p.name === 'Ohne Namen' && felder.anzeige) p.name = felder.anzeige;
+    D.profis.push(p); return p;
   },
   async loeschen(p) {
     if (!D.demo) await graph(`/sites/${D.site.id}/lists/${D.listen.lp}/items/${p.id}`, { method: 'DELETE' });
@@ -845,7 +908,7 @@ function startZeigen() {
 }
 
 /* ---------------------------------------------------------------- Lernprofis: Liste */
-const FILTER = [['alle', 'Alle'], ['neu', 'Zu drucken'], ['gedruckt', 'UID fehlt'], ['abholbereit', 'Abholbereit'], ['ausgegeben', 'Ausgegeben'], ['offen', 'Status offen'], ['bl', 'Blacklist']];
+const FILTER = [['alle', 'Alle'], ['rookie', 'Rookies'], ['neu', 'Zu drucken'], ['gedruckt', 'UID fehlt'], ['abholbereit', 'Abholbereit'], ['ausgegeben', 'Ausgegeben'], ['offen', 'Status offen'], ['bl', 'Blacklist']];
 function passt(p, f) {
   if (f === 'alle') return true;
   if (f === 'offen') return p.status === 'Offen' || !p.status;
@@ -865,14 +928,17 @@ function profisListe() {
   for (const id of S.wahl) if (!D.profis.some(p => p.id === id)) S.wahl.delete(id);
   $('#anzahl').textContent = D.status === 'laden' && !D.profis.length ? '' : `${liste.length} Lernprofi${liste.length === 1 ? '' : 's'}${S.wahl.size ? ` · ${S.wahl.size} ausgewählt` : ''}`;
   $('#alleWahl').checked = liste.length > 0 && liste.every(p => S.wahl.has(p.id));
-  $('#wahlDruck').classList.toggle('hidden', !S.wahl.size);
-  $('#wahlDruck').textContent = `${S.wahl.size} in die Druckliste`;
+  const gew = D.profis.filter(p => S.wahl.has(p.id)), nRookie = gew.filter(istRookie).length, nDruck = gew.length - nRookie;
+  $('#wahlDruck').classList.toggle('hidden', !nDruck);
+  $('#wahlDruck').textContent = `${nDruck} in die Druckliste`;
+  $('#wahlLp').classList.toggle('hidden', !nRookie);
+  $('#wahlLp').textContent = `${nRookie} zu Lernprofi${nRookie === 1 ? '' : 's'}`;
   $('#eintraege').innerHTML = D.status === 'laden' && !D.profis.length ? '<div class="lade">Lernprofis werden geladen …</div>' : liste.map(p => {
     const [z, zt] = zustand(p), bl = aufBlacklist(p);
     return `<div class="eintrag${p.id === S.sel ? ' an' : ''}" data-profi="${esc(p.id)}" role="button" tabindex="0">
       <input type="checkbox" data-wahl="${esc(p.id)}"${S.wahl.has(p.id) ? ' checked' : ''} title="Auswählen (z. B. zum Drucken)">${fotoHtml(p)}
       <span class="ename"><b>${bl ? '<span class="bl-mark" title="Auf der Blacklist">⚡</span> ' : ''}${esc(p.name)}</b><small><span class="st st-${esc(p.status)}" title="Status: ${esc(p.status || '–')}"></span>${esc(p.klasse || '–')}${p.uid ? ` · <span style="font-family:ui-monospace,monospace">${esc(p.uid)}</span>` : ''}</small></span>
-      <span class="zustand z-${z}">${zt}</span></div>`;
+      <span class="zustand z-${z}"${istRookie(p) && p.erstellt ? ` title="Rookie ${rookieSeit(p)}"` : ''}>${zt}</span></div>`;
   }).join('') || (D.profis.length ? '<div class="lade">Keine Treffer.</div>' : '');
   fotosBeobachten($('#eintraege'));
 }
@@ -905,24 +971,12 @@ function profiDetail() {
         ${p.strike ? `<span class="pille" style="background:#FFF3DF;color:#B06800">${esc(p.strike)}</span>` : ''}
         <span class="zustand z-${z}">${zustand(p)[1]}</span></div>
         <div class="hinweis" style="margin-top:6px">${esc(p.mail || 'keine E-Mail-Adresse')}${p.erstellt ? ` · angelegt ${datum(p.erstellt)}${p.von ? ' von ' + esc(p.von) : ''}` : ''}</div></div>
-      <div class="held-akt"><button class="btn${inQueue ? '' : ' prim'}" data-a="queue">${inQueue ? '✓ In der Druckliste' : '🖨 In die Druckliste'}</button><button class="btn gefahr" data-a="loeschen">Löschen</button></div>
+      <div class="held-akt">${istRookie(p) ? '' : `<button class="btn${inQueue ? '' : ' prim'}" data-a="queue">${inQueue ? '✓ In der Druckliste' : '🖨 In die Druckliste'}</button>`}<button class="btn gefahr" data-a="loeschen">Löschen</button></div>
     </section>
     ${bl ? `<div class="warnung rot"><span style="font-size:20px">⚡</span><div><b>Steht auf der Blacklist – bitte Rücksprache halten!</b>${esc(bl.grund || 'Ohne Begründung')}${bl.von ? ` <span class="hinweis">(${esc(bl.von)}, ${datum(bl.erstellt)})</span>` : ''}</div></div>` : ''}
     <div id="vornameWarnung"></div>
     <div class="raster">
-      <section class="panel kasten"><h3>Ausweis</h3>
-        <div class="ablauf">
-          ${schritt(p.gedruckt, z === 'neu', 1, 'Karte gedruckt', p.gedruckt ? 'ist gedruckt' : 'noch nicht gedruckt', `<label class="zeile hinweis" style="cursor:pointer"><input type="checkbox" data-a="gedruckt"${p.gedruckt ? ' checked' : ''} style="accent-color:var(--pink);width:17px;height:17px"> gedruckt</label>`)}
-          ${schritt(!!p.uid, z === 'gedruckt', 2, 'Karte eingelesen (UID)', p.uid ? 'Karte ist zugeordnet' : 'Karte an den Leser halten und speichern')}
-        </div>
-        <div class="feldz"><div class="uid-zeile" id="uidZeile"><input class="feld${uidNeu ? ' geaendert' : ''}" data-f="uid" value="${esc(w('uid'))}" placeholder="UID der RFID-Karte" autocomplete="off" spellcheck="false"><button class="btn" data-a="einlesen" title="Feld leeren und auf die Karte warten – der Leser tippt die UID ein">📶 Einlesen</button></div>
-          <span class="hinweis${uidNeu ? ' warn' : ''}" id="uidHinweis">${uidNeu ? '● noch nicht gespeichert – Enter oder „Speichern“' : 'Der Kartenleser tippt die UID ein; mit Enter wird sie gespeichert.'}</span></div>
-        <div class="ablauf">
-          ${schritt(!!p.benachrichtigt, false, 3, 'Benachrichtigt', p.benachrichtigt ? datumZeit(p.benachrichtigt) : 'geschieht automatisch, sobald die Karte eingelesen ist')}
-          ${schritt(!!p.ausgegeben, z === 'abholbereit', 4, 'Ausgegeben', p.ausgegeben ? datumZeit(p.ausgegeben) : p.uid ? 'abholbereit' : '–', p.uid ? (p.ausgegeben ? '<button class="btn klein" data-a="zuruecknehmen">Zurücknehmen</button>' : '<button class="btn klein gruen" data-a="ausgeben">Ausgeben</button>') : '')}
-        </div>
-        <div class="knopfreihe"><button class="btn klein gefahr" data-a="ersatz"${p.uid || p.gedruckt ? '' : ' disabled'} title="Für eine verlorene oder defekte Karte: UID, gedruckt, benachrichtigt und ausgegeben werden zurückgesetzt">↺ Ersatzausweis</button></div>
-      </section>
+${istRookie(p) ? rookieKasten(p) : ausweisKasten(p, z, w, uidNeu, schritt)}
       <section class="panel kasten"><h3>Angaben</h3>
         <label class="feldz"><span>Klasse</span><input class="feld${w('klasse') !== p.klasse ? ' geaendert' : ''}" data-f="klasse" value="${esc(w('klasse'))}" placeholder="z. B. BFS24a" list="klassenListe"></label>
         <datalist id="klassenListe">${[...new Set(D.profis.map(x => x.klasse).filter(Boolean))].sort(sortDe).map(k => `<option value="${esc(k)}">`).join('')}</datalist>
@@ -937,11 +991,33 @@ function profiDetail() {
         <div class="bildfeld foto-f" id="fotoFeld"><span class="leer">wird geladen …</span></div>
         <div class="knopfreihe"><button class="btn" data-a="kamera">📷 Foto aufnehmen</button><label class="btn">🖼 Bild wählen<input type="file" accept="image/*" data-a="fotoDatei" hidden></label><button class="btn ghost klein hidden" data-a="fotoWeg" id="fotoWeg">Eigenes Foto entfernen</button></div>
       </section>
-      <section class="panel kasten" style="grid-column:1/-1"><h3>Kartenvorschau <button class="btn klein" data-a="einzeldruck">🖨 Nur diese Karte drucken</button></h3><div class="mini-karte" id="miniKarte"><span class="lade">wird vorbereitet …</span></div></section>
+      ${istRookie(p) ? '' : `<section class="panel kasten" style="grid-column:1/-1"><h3>Kartenvorschau <button class="btn klein" data-a="einzeldruck">🖨 Nur diese Karte drucken</button></h3><div class="mini-karte" id="miniKarte"><span class="lade">wird vorbereitet …</span></div></section>`}
     </div>
     ${entwurfGeaendert(p) ? `<div class="speicherleiste"><span>Ungespeicherte Änderungen</span><button class="btn" data-a="verwerfen">Verwerfen</button><button class="btn prim" data-a="speichern">Speichern</button></div>` : ''}`;
   fotosBeobachten(d);
   detailBilder(p);
+}
+function ausweisKasten(p, z, w, uidNeu, schritt) {
+  return `      <section class="panel kasten"><h3>Ausweis</h3>
+        <div class="ablauf">
+          ${schritt(p.gedruckt, z === 'neu', 1, 'Karte gedruckt', p.gedruckt ? 'ist gedruckt' : 'noch nicht gedruckt', `<label class="zeile hinweis" style="cursor:pointer"><input type="checkbox" data-a="gedruckt"${p.gedruckt ? ' checked' : ''} style="accent-color:var(--pink);width:17px;height:17px"> gedruckt</label>`)}
+          ${schritt(!!p.uid, z === 'gedruckt', 2, 'Karte eingelesen (UID)', p.uid ? 'Karte ist zugeordnet' : 'Karte an den Leser halten und speichern')}
+        </div>
+        <div class="feldz"><div class="uid-zeile" id="uidZeile"><input class="feld${uidNeu ? ' geaendert' : ''}" data-f="uid" value="${esc(w('uid'))}" placeholder="UID der RFID-Karte" autocomplete="off" spellcheck="false"><button class="btn" data-a="einlesen" title="Feld leeren und auf die Karte warten – der Leser tippt die UID ein">📶 Einlesen</button></div>
+          <span class="hinweis${uidNeu ? ' warn' : ''}" id="uidHinweis">${uidNeu ? '● noch nicht gespeichert – Enter oder „Speichern“' : 'Der Kartenleser tippt die UID ein; mit Enter wird sie gespeichert.'}</span></div>
+        <div class="ablauf">
+          ${schritt(!!p.benachrichtigt, false, 3, 'Benachrichtigt', p.benachrichtigt ? datumZeit(p.benachrichtigt) : 'geschieht automatisch, sobald die Karte eingelesen ist')}
+          ${schritt(!!p.ausgegeben, z === 'abholbereit', 4, 'Ausgegeben', p.ausgegeben ? datumZeit(p.ausgegeben) : p.uid ? 'abholbereit' : '–', p.uid ? (p.ausgegeben ? '<button class="btn klein" data-a="zuruecknehmen">Zurücknehmen</button>' : '<button class="btn klein gruen" data-a="ausgeben">Ausgeben</button>') : '')}
+        </div>
+        <div class="knopfreihe"><button class="btn klein gefahr" data-a="ersatz"${p.uid || p.gedruckt ? '' : ' disabled'} title="Für eine verlorene oder defekte Karte: UID, gedruckt, benachrichtigt und ausgegeben werden zurückgesetzt">↺ Ersatzausweis</button>${!p.uid && !p.gedruckt && !p.ausgegeben ? '<button class="btn klein ghost" data-a="zumRookie" title="Noch kein Ausweis: wieder als Rookie führen">Zum Rookie zurückstufen</button>' : ''}</div>
+      </section>`;
+}
+function rookieKasten(p) {
+  return `<section class="panel kasten rookie-kasten"><h3>Rookie</h3>
+        <p><b>${esc(p.name)}</b> ist in HeLP aufgenommen${p.erstellt ? ` – ${rookieSeit(p)} (${datum(p.erstellt)})` : ''}, aber noch kein Lernprofi und bekommt noch keinen Ausweis.</p>
+        <div class="knopfreihe"><button class="btn prim" data-a="zumLernprofi">⬆ Zum Lernprofi machen</button></div>
+        <p class="hinweis" style="margin:8px 0 0">Danach kann der Ausweis gedruckt, eingelesen und ausgegeben werden.</p>
+      </section>`;
 }
 async function detailBilder(p) {
   const [ust, eigen, k] = await Promise.all([unterschrift(p), eigenesFoto(p), kartenDaten(p, S.queue.find(q => q.id === p.id))]);
@@ -991,9 +1067,19 @@ async function ersatzausweis(p) {
   catch (e) { toast('Nicht gespeichert: ' + e.message, 'err'); }
   profisListe(); profiDetail(); zaehler();
 }
+const rookieSeit = p => { if (!p.erstellt) return ''; const w = Math.floor((Date.now() - Date.parse(p.erstellt)) / 6048e5); return w < 1 ? 'seit dieser Woche' : w === 1 ? 'seit 1 Woche' : `seit ${w} Wochen`; };
+// Stufe wechseln (Rookie ⇄ Lernprofi), für einen oder viele
+async function stufeSetzen(liste, stufe) {
+  let ok = 0, fehler = '';
+  for (const p of liste) { try { await api.setzen(p, { stufe }); ok++; } catch (e) { fehler = e.message; break; } }
+  if (stufe === 'Rookie') { S.queue = S.queue.filter(q => !liste.some(p => p.id === q.id)); queueSpeichern(); }
+  if (fehler) toast((ok ? `${ok} geändert, dann abgebrochen: ` : 'Nicht gespeichert: ') + fehler, 'err');
+  else toast(stufe === 'Rookie' ? `${liste.length === 1 ? liste[0].name + ' ist' : liste.length + ' sind'} jetzt Rookie.` : `${liste.length === 1 ? liste[0].name + ' ist' : liste.length + ' sind'} jetzt Lernprofi – der Ausweis kann gedruckt werden.`, 'ok');
+  profisListe(); profiDetail(); zaehler(); return ok;
+}
 function inQueue(ids) {
   let neu = 0;
-  for (const id of ids) if (!S.queue.some(q => q.id === id)) { S.queue.push({ id }); neu++; }
+  for (const id of ids) if (!istRookie(D.profis.find(p => p.id === id)) && !S.queue.some(q => q.id === id)) { S.queue.push({ id }); neu++; }
   queueSpeichern(); return neu;
 }
 
@@ -1006,19 +1092,22 @@ async function neuerLernprofi() {
     <div id="nGewaehlt"></div>
     <label class="feldz"><span>Klasse</span><input class="feld" id="nKlasse" list="klassenListe2" placeholder="z. B. BFS24a"><datalist id="klassenListe2">${[...new Set(D.profis.map(x => x.klasse).filter(Boolean))].sort(sortDe).map(k => `<option value="${esc(k)}">`).join('')}</datalist></label>
     <label class="feldz"><span>HeLP-Lehrkraft</span><select class="feld" id="nLk"><option value="">–</option>${lehrkraefte().map(([id, n]) => `<option value="${esc(id)}"${id === D.ich ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+    <div class="feldz"><span>Aufnehmen als</span><div class="zeile">${stufeWahl(lsLesen('mgr-stufe', 'Lernprofi'), 'nStufe')}<span class="hinweis">Rookie: in HeLP, noch ohne Ausweis</span></div></div>
     <p class="hinweis" id="nFehler"></p>`,
     [['Abbrechen', '', null], ['Lernprofi anlegen', 'prim', async bg => {
       const f = $('#nFehler', bg); f.className = 'hinweis err';
       if (!gewaehlt) { f.textContent = 'Bitte zuerst eine:n Lernende:n auswählen.'; return false; }
       const da = D.profis.find(p => p.mail && p.mail === gewaehlt.mail);
-      if (da) { f.textContent = `${da.name} ist schon als Lernprofi erfasst.`; return false; }
+      if (da) { f.textContent = `${da.name} ist schon als ${da.stufe} erfasst.`; return false; }
+      const stufe = $('#nStufe .an', bg)?.dataset.stufe || 'Lernprofi'; lsSchreiben('mgr-stufe', stufe);
       if (gewaehlt.bl && !await frage('Trotz Blacklist anlegen?', `<b>${esc(gewaehlt.name)}</b> steht auf der Blacklist${gewaehlt.bl.grund ? `:<br><i>${esc(gewaehlt.bl.grund)}</i>` : '.'}<br><br>Trotzdem als Lernprofi anlegen? Der Eintrag auf der Blacklist bleibt bestehen – entferne ihn dort, wenn die Sperre aufgehoben ist.`, 'Trotzdem anlegen', 'gefahr')) return false;
       const nameId = D.nachMail.get(gewaehlt.mail) || '';
       try {
-        return await api.anlegen({ ...(nameId ? { name: nameId } : {}), anzeige: gewaehlt.name, mail: gewaehlt.mail, klasse: $('#nKlasse', bg).value.trim(), lk: $('#nLk', bg).value, ...(D.demo ? { name: gewaehlt.name, nameId } : {}) });
+        return await api.anlegen({ ...(nameId ? { name: nameId } : {}), anzeige: gewaehlt.name, mail: gewaehlt.mail, klasse: $('#nKlasse', bg).value.trim(), lk: $('#nLk', bg).value, stufe, ...(D.demo ? { name: gewaehlt.name, nameId } : {}) });
       } catch (e) { f.textContent = 'Nicht angelegt: ' + e.message; return false; }
     }]], {
       beimOeffnen: bg => {
+        stufeWahlAn($('#nStufe', bg), s => { const k = $$('.dlg-knoepfe button', bg).at(-1); if (!gewaehlt?.bl) k.textContent = s === 'Rookie' ? 'Rookie anlegen' : 'Lernprofi anlegen'; });
         const zeigen = liste => {
           const q = $('#nSuche', bg).value.trim().toLowerCase();
           // Treffer aus der Blacklist zuerst – auch wenn Office 365 sie (noch) nicht findet
@@ -1027,13 +1116,13 @@ async function neuerLernprofi() {
           const ohneMail = blTreffer.filter(b => !b.mail && !liste.some(u => blFuer(u) === b));
           $('#nTreffer', bg).innerHTML = ohneMail.map(b => `<div class="bl-info"><span class="bl-mark">⚡</span> <b>${esc(b.name)}</b> steht auf der Blacklist${b.grund ? ` – ${esc(b.grund)}` : ''}<small>Ohne E-Mail eingetragen – zum Anlegen oben nach Vor- oder Nachnamen suchen.</small></div>`).join('') + liste.map((u, i) => {
             const da = D.profis.find(p => p.mail === u.mail), bl = blFuer(u);
-            return `<button data-i="${i}"${bl ? ' class="bl"' : ''}><span class="foto" style="--g:32px">${esc(initialen(u.name))}</span><span><b>${bl ? '<span class="bl-mark">⚡</span> ' : ''}${esc(u.name)}</b><small>${esc(u.mail)}${da ? ' · schon Lernprofi' : ''}${bl ? ' · auf der Blacklist' : ''}</small></span></button>`;
+            return `<button data-i="${i}"${bl ? ' class="bl"' : ''}><span class="foto" style="--g:32px">${esc(initialen(u.name))}</span><span><b>${bl ? '<span class="bl-mark">⚡</span> ' : ''}${esc(u.name)}</b><small>${esc(u.mail)}${da ? ' · schon ' + da.stufe : ''}${bl ? ' · auf der Blacklist' : ''}</small></span></button>`;
           }).join('');
           $('#nTreffer', bg).onclick = e => {
             const b = e.target.closest('[data-i]'); if (!b) return;
             gewaehlt = { ...liste[+b.dataset.i] };
             const bl = blFuer(gewaehlt); gewaehlt.bl = bl || null;
-            const anlegen = $$('.dlg-knoepfe button', bg).at(-1); anlegen.textContent = bl ? 'Trotzdem anlegen …' : 'Lernprofi anlegen'; anlegen.classList.toggle('gefahr', !!bl); anlegen.classList.toggle('voll', !!bl); anlegen.classList.toggle('prim', !bl);
+            const anlegen = $$('.dlg-knoepfe button', bg).at(-1); anlegen.textContent = bl ? 'Trotzdem anlegen …' : ($('#nStufe .an', bg)?.dataset.stufe === 'Rookie' ? 'Rookie anlegen' : 'Lernprofi anlegen'); anlegen.classList.toggle('gefahr', !!bl); anlegen.classList.toggle('voll', !!bl); anlegen.classList.toggle('prim', !bl);
             $('#nGewaehlt', bg).innerHTML = bl ? `<div class="bl-box"><b>⚡ ${esc(gewaehlt.name)} steht auf der Blacklist</b>
               <p>${bl.grund ? esc(bl.grund) : 'Ohne Begründung eingetragen.'}</p>
               <small>${[bl.von && 'eingetragen von ' + esc(bl.von), bl.erstellt && 'am ' + new Date(bl.erstellt).toLocaleDateString('de-DE')].filter(Boolean).join(' ')}${bl.name !== gewaehlt.name ? ` · Eintrag: „${esc(bl.name)}“` : ''}</small>
@@ -1052,7 +1141,87 @@ async function neuerLernprofi() {
   if (ergebnis && typeof ergebnis === 'object') {
     D.profis.sort((a, c) => sortDe(a.name, c.name));
     S.sel = ergebnis.id; S.entwurf = {}; S.filter = 'alle'; S.suche = ''; $('#suche').value = '';
-    toast(`${ergebnis.name} ist angelegt.`, 'ok'); profisListe(); profiDetail(); zaehler();
+    toast(`${ergebnis.name} ist als ${ergebnis.stufe} angelegt.`, 'ok'); profisListe(); profiDetail(); zaehler();
+  }
+}
+// Umschalter Lernprofi | Rookie
+const stufeWahl = (stufe, id = '', klein = false) => `<span class="stufe-wahl${klein ? ' klein' : ''}"${id ? ` id="${id}"` : ''}>${['Lernprofi', 'Rookie'].map(s => `<button type="button" data-stufe="${s}"${s === stufe ? ' class="an"' : ''}>${s}</button>`).join('')}</span>`;
+function stufeWahlAn(el, beiWechsel) {
+  el.addEventListener('click', e => { const b = e.target.closest('[data-stufe]'); if (!b) return; $$('[data-stufe]', el).forEach(x => x.classList.toggle('an', x === b)); beiWechsel?.(b.dataset.stufe); });
+}
+
+/* ---------------------------------------------------------------- Aus einem Team aufnehmen (Sammelaufnahme) */
+const klasseAus = n => String(n || '').match(/^\s*([A-ZÄÖÜ]{2,}\d+\w*)(?=\s|$)/)?.[1] || '';
+async function ausTeamAufnehmen() {
+  let teams = [], mitglieder = [], wahl = new Map(), stufen = new Map(), standard = lsLesen('mgr-stufe', 'Rookie'), teamName = '';
+  const ergebnis = await dialog('Aus einem Team aufnehmen', `
+    <div class="team-kopf">
+      <label class="feldz breit" style="margin:0"><span>Team in Microsoft Teams</span><select class="feld" id="tTeam"><option value="">Teams werden geladen …</option></select></label>
+      <label class="feldz" style="margin:0"><span>Klasse <small class="hinweis">(wenn nicht im Namen)</small></span><input class="feld" id="tKlasse" list="klassenListe3" placeholder="z. B. BFS25a"><datalist id="klassenListe3">${[...new Set(D.profis.map(x => x.klasse).filter(Boolean))].sort(sortDe).map(k => `<option value="${esc(k)}">`).join('')}</datalist></label>
+      <label class="feldz" style="margin:0"><span>HeLP-Lehrkraft</span><select class="feld" id="tLk"><option value="">–</option>${lehrkraefte().map(([id, n]) => `<option value="${esc(id)}"${id === D.ich ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+    </div>
+    <div class="team-leiste"><label class="zeile" style="gap:6px;cursor:pointer"><input type="checkbox" id="tAlle" style="width:17px;height:17px;accent-color:var(--pink)"> Alle auswählen</label><span style="flex:1"></span><span class="hinweis">Alle als</span>${stufeWahl(standard, 'tStufe')}</div>
+    <div class="team-liste" id="tListe"><div class="lade" style="padding:24px">Bitte ein Team wählen.</div></div>
+    <p class="hinweis" id="tFehler" style="margin-top:8px"></p>`,
+    [['Abbrechen', '', null], ['Aufnehmen', 'prim', async bg => {
+      const f = $('#tFehler', bg); f.className = 'hinweis err';
+      const auswahl = mitglieder.filter(u => wahl.get(u.mail));
+      if (!auswahl.length) { f.textContent = 'Bitte mindestens eine:n Lernende:n ankreuzen.'; return false; }
+      const bl = auswahl.filter(u => blFuer(u));
+      if (bl.length && !await frage('Trotz Blacklist aufnehmen?', `${bl.map(u => `<b>${esc(u.name)}</b>${blFuer(u).grund ? ` – <i>${esc(blFuer(u).grund)}</i>` : ''}`).join('<br>')}<br><br>${bl.length === 1 ? 'steht' : 'stehen'} auf der Blacklist. Trotzdem aufnehmen?`, 'Trotzdem aufnehmen', 'gefahr')) return false;
+      const knopf = $$('.dlg-knoepfe button', bg).at(-1), klasse = $('#tKlasse', bg).value.trim(), lk = $('#tLk', bg).value;
+      const neu = []; let fehler = '';
+      for (const [i, u] of auswahl.entries()) {
+        knopf.textContent = `${i + 1} von ${auswahl.length} …`;
+        const nameId = D.nachMail.get(u.mail) || '', stufe = stufen.get(u.mail) || standard;
+        try { neu.push(await api.anlegen({ ...(nameId ? { name: nameId } : {}), anzeige: u.name, mail: u.mail, klasse: klasseAus(u.name) || klasse, lk, stufe, ...(D.demo ? { name: u.name, nameId } : {}) })); }
+        catch (e) { fehler = e.message; break; }
+      }
+      lsSchreiben('mgr-stufe', standard);
+      if (fehler) { f.textContent = `${neu.length ? `${neu.length} aufgenommen, dann abgebrochen: ` : 'Nicht aufgenommen: '}${fehler}`; neu.forEach(p => wahl.delete(p.mail)); knopf.textContent = 'Erneut versuchen'; zeigen(bg); profisListe(); zaehler(); return false; }
+      return neu;
+    }]], {
+      breit: true,
+      beimOeffnen: async bg => {
+        stufeWahlAn($('#tStufe', bg), s => { standard = s; stufen.clear(); zeigen(bg); });
+        $('#tAlle', bg).onchange = e => { mitglieder.forEach(u => { if (!D.profis.some(p => p.mail === u.mail)) wahl.set(u.mail, e.target.checked && !blFuer(u)); }); zeigen(bg); };
+        $('#tListe', bg).addEventListener('change', e => { const c = e.target.closest('[data-tw]'); if (c) { wahl.set(c.dataset.tw, c.checked); zeigen(bg); } });
+        $('#tListe', bg).addEventListener('click', e => { const b = e.target.closest('[data-stufe]'); const z = b?.closest('[data-tz]'); if (!z) return; stufen.set(z.dataset.tz, b.dataset.stufe); wahl.set(z.dataset.tz, true); zeigen(bg); });
+        $('#tTeam', bg).onchange = async e => {
+          const t = teams.find(x => x.id === e.target.value); mitglieder = []; wahl.clear(); stufen.clear(); $('#tFehler', bg).textContent = '';
+          if (!t) { $('#tListe', bg).innerHTML = '<div class="lade" style="padding:24px">Bitte ein Team wählen.</div>'; return; }
+          teamName = t.name; $('#tListe', bg).innerHTML = '<div class="lade" style="padding:24px">Mitglieder werden geladen …</div>';
+          const kl = $('#tKlasse', bg); if (!kl.value || kl.dataset.auto) { kl.value = klasseAus(t.name); kl.dataset.auto = '1'; }
+          try { mitglieder = await api.teamMitglieder(t.id); } catch (err) { if ($('#tTeam', bg).value === t.id) { $('#tListe', bg).innerHTML = `<p class="hinweis err" style="padding:14px">${esc(err.message)}</p>`; } return; }
+          if ($('#tTeam', bg).value === t.id) zeigen(bg);
+        };
+        $('#tKlasse', bg).oninput = e => { delete e.target.dataset.auto; zeigen(bg); };
+        try { teams = await api.teams(); }
+        catch (err) { $('#tTeam', bg).innerHTML = '<option value="">Teams ließen sich nicht laden</option>'; $('#tFehler', bg).className = 'hinweis err'; $('#tFehler', bg).textContent = err.message; return; }
+        $('#tTeam', bg).innerHTML = `<option value="">${teams.length ? '– Team wählen –' : 'Keine Teams gefunden'}</option>` + teams.map(t => `<option value="${esc(t.id)}">${esc(t.name)}${t.kurs ? '' : ' (kein Kursteam)'}</option>`).join('');
+      },
+    });
+  function zeigen(bg) {
+    const l = $('#tListe', bg); if (!l) return;
+    const klasse = $('#tKlasse', bg).value.trim();
+    if (!mitglieder.length) { l.innerHTML = '<div class="lade" style="padding:24px">Keine Lernenden in diesem Team.</div>'; return; }
+    l.innerHTML = mitglieder.map(u => {
+      const da = D.profis.find(p => p.mail === u.mail), bl = blFuer(u), an = !da && !!wahl.get(u.mail), kl = klasseAus(u.name) || klasse;
+      return `<div class="team-zeile${da ? ' aus' : ''}${bl ? ' bl' : ''}" data-tz="${esc(u.mail)}"><input type="checkbox" data-tw="${esc(u.mail)}"${an ? ' checked' : ''}${da ? ' disabled' : ''}>
+        <span class="ename"><b>${bl ? '<span class="bl-mark" title="Auf der Blacklist">⚡</span> ' : ''}${esc(u.name)}</b><small>${da ? `schon ${da.stufe}${da.klasse ? ' · ' + esc(da.klasse) : ''}` : `${esc(kl || 'ohne Klasse')}${bl ? ` · auf der Blacklist${bl.grund ? ': ' + esc(bl.grund) : ''}` : ''}`}</small></span>
+        ${da ? `<span class="zustand z-${zustand(da)[0]}">${zustand(da)[1]}</span>` : stufeWahl(stufen.get(u.mail) || standard, '', true)}</div>`;
+    }).join('');
+    const frei = mitglieder.filter(u => !D.profis.some(p => p.mail === u.mail)), n = frei.filter(u => wahl.get(u.mail)).length;
+    $('#tAlle', bg).checked = frei.length > 0 && n === frei.length; $('#tAlle', bg).disabled = !frei.length;
+    const r = frei.filter(u => wahl.get(u.mail) && (stufen.get(u.mail) || standard) === 'Rookie').length;
+    const k = $$('.dlg-knoepfe button', bg).at(-1);
+    if (!k.disabled) k.textContent = !n ? 'Aufnehmen' : r === n ? `${n} Rookie${n === 1 ? '' : 's'} aufnehmen` : !r ? `${n} Lernprofi${n === 1 ? '' : 's'} aufnehmen` : `${n} aufnehmen (${n - r} Lernprofi${n - r === 1 ? '' : 's'}, ${r} Rookie${r === 1 ? '' : 's'})`;
+  }
+  if (Array.isArray(ergebnis) && ergebnis.length) {
+    D.profis.sort((a, c) => sortDe(a.name, c.name));
+    const r = ergebnis.filter(istRookie).length;
+    toast(`${ergebnis.length} aus „${teamName}“ aufgenommen${r ? ` (${r} Rookie${r === 1 ? '' : 's'})` : ''}.`, 'ok');
+    S.sel = null; S.entwurf = {}; S.filter = 'alle'; S.suche = ''; $('#suche').value = ''; profisListe(); profiDetail(); zaehler();
   }
 }
 
@@ -1135,10 +1304,10 @@ async function fotoDatei(p, datei) {
 /* ---------------------------------------------------------------- Druck */
 async function druckZeigen() {
   $$('#format button').forEach(b => b.classList.toggle('an', b.dataset.format === S.format));
-  const eintraege = S.queue.map(q => [q, D.profis.find(p => p.id === q.id)]).filter(([, p]) => p);
-  const offen = D.profis.filter(p => !p.gedruckt && p.status !== 'Abgelehnt').length;
+  const eintraege = S.queue.map(q => [q, D.profis.find(p => p.id === q.id)]).filter(([, p]) => p && !istRookie(p));
+  const offen = D.profis.filter(p => !p.gedruckt && p.status !== 'Abgelehnt' && !istRookie(p)).length;
   $('#druckAlleOffen').textContent = `+ Alle noch nicht gedruckten (${offen})`;
-  $('#druckGenehmigt').textContent = `+ Genehmigte ohne Ausweis (${D.profis.filter(p => p.status === 'Genehmigt' && !p.gedruckt && !p.uid).length})`;
+  $('#druckGenehmigt').textContent = `+ Genehmigte ohne Ausweis (${D.profis.filter(p => p.status === 'Genehmigt' && !p.gedruckt && !p.uid && !istRookie(p)).length})`;
   $('#btnDrucken').disabled = !eintraege.length;
   $('#btnDrucken').textContent = eintraege.length ? `🖨 ${eintraege.length} Karte${eintraege.length === 1 ? '' : 'n'} drucken` : '🖨 Drucken';
   $('#druckTipp').innerHTML = S.format === 'karte'
@@ -1164,7 +1333,7 @@ async function druckZeigen() {
   }
 }
 async function drucken(liste) {
-  const eintraege = liste.map(q => [q, D.profis.find(p => p.id === q.id)]).filter(([, p]) => p);
+  const eintraege = liste.map(q => [q, D.profis.find(p => p.id === q.id)]).filter(([, p]) => p && !istRookie(p));
   if (!eintraege.length) return;
   const heikel = eintraege.filter(([, p]) => aufBlacklist(p) || p.status === 'Abgelehnt');
   if (heikel.length && !await frage('Wirklich drucken?', `${heikel.map(([, p]) => `<b>${esc(p.name)}</b>`).join(', ')} ${heikel.length === 1 ? 'steht' : 'stehen'} auf der Blacklist oder ist abgelehnt.`, 'Trotzdem drucken', 'gefahr voll')) return;
@@ -1276,7 +1445,7 @@ async function zuordnenDialog(uid) {
       beimOeffnen: bg => {
         const zeigen = () => {
           const s = $('#zSuche', bg).value.trim().toLowerCase();
-          const l = D.profis.filter(p => !s || p.name.toLowerCase().includes(s) || p.klasse.toLowerCase().includes(s)).sort((a, b) => (!!a.uid - !!b.uid) || sortDe(a.name, b.name)).slice(0, 40);
+          const l = D.profis.filter(p => !istRookie(p)).filter(p => !s || p.name.toLowerCase().includes(s) || p.klasse.toLowerCase().includes(s)).sort((a, b) => (!!a.uid - !!b.uid) || sortDe(a.name, b.name)).slice(0, 40);
           $('#zListe', bg).innerHTML = l.map(p => `<button data-id="${esc(p.id)}"${gewaehlt?.id === p.id ? ' class="an"' : ''}>${fotoHtml(p)}<span><b>${esc(p.name)}</b><small>${esc(p.klasse || '–')} · ${p.uid ? 'hat schon Karte ' + esc(p.uid) : zustand(p)[1]}</small></span></button>`).join('');
           fotosBeobachten($('#zListe', bg));
         };
@@ -1385,6 +1554,8 @@ document.addEventListener('click', async e => {
     }
     case 'ausgeben': case 'zuruecknehmen': if (p && await ausgeben(p, a === 'zuruecknehmen')) { profisListe(); profiDetail(); } return;
     case 'ersatz': return p && ersatzausweis(p);
+    case 'zumLernprofi': if (p && await frage('Zum Lernprofi machen', `<b>${esc(p.name)}</b> wird Lernprofi. Danach kann der Ausweis gedruckt werden.`, 'Zum Lernprofi machen')) await stufeSetzen([p], 'Lernprofi'); return;
+    case 'zumRookie': if (p && await frage('Zum Rookie zurückstufen', `<b>${esc(p.name)}</b> wird wieder als Rookie geführt und bekommt keinen Ausweis.`, 'Zurückstufen')) await stufeSetzen([p], 'Rookie'); return;
     case 'unterschreiben': return p && unterschriftDialog(p);
     case 'ustWeg': if (p && await frage('Unterschrift entfernen', 'Die gespeicherte Unterschrift wird gelöscht.', 'Entfernen', 'gefahr voll')) { try { await api.dateiLoeschen(`Unterschriften/${p.id}.png`); } catch (err) { return toast(err.message, 'err'); } bildVergessen('ust:' + p.id); profiDetail(); } return;
     case 'kamera': return p && kameraDialog(p);
@@ -1410,6 +1581,12 @@ $('#filter').addEventListener('click', e => { const b = e.target.closest('[data-
 $('#alleWahl').addEventListener('change', e => { gefiltert().forEach(p => e.target.checked ? S.wahl.add(p.id) : S.wahl.delete(p.id)); profisListe(); });
 $('#wahlDruck').onclick = () => { const n = inQueue([...S.wahl]); S.wahl.clear(); profisListe(); toast(n ? `${n} Lernprofi${n === 1 ? '' : 's'} in die Druckliste gelegt.` : 'Waren schon alle in der Druckliste.'); };
 $('#btnNeu').onclick = neuerLernprofi;
+$('#btnTeam').onclick = ausTeamAufnehmen;
+$('#wahlLp').onclick = async () => {
+  const l = D.profis.filter(p => S.wahl.has(p.id) && istRookie(p)); if (!l.length) return;
+  if (!await frage('Zu Lernprofis machen', `${l.length === 1 ? `<b>${esc(l[0].name)}</b> wird` : `Diese ${l.length} Rookies werden`} Lernprofi${l.length === 1 ? '' : 's'}:<br>${l.length > 1 ? l.map(p => esc(p.name)).join(', ') + '<br>' : ''}<br>Danach können die Ausweise gedruckt werden.`, 'Zu Lernprofis machen')) return;
+  await stufeSetzen(l, 'Lernprofi'); l.forEach(p => S.wahl.delete(p.id)); profisListe();
+};
 $('#eintraege').addEventListener('click', e => {
   const w = e.target.closest('[data-wahl]');
   if (w) { w.checked ? S.wahl.add(w.dataset.wahl) : S.wahl.delete(w.dataset.wahl); return profisListe(); }
@@ -1481,8 +1658,11 @@ function demoLaden() {
     id: String(100 + i), nameId: String(10 + i), name: n, mail: n.toLowerCase().replace(' ', '.').replace(/ü/g, 'ue').replace(/ö/g, 'oe') + '@schule.example', klasse: k, lk: i % 3 ? '1' : '2', status: s,
     strike: i === 7 ? 'Strike 1' : '', bem: '', gedruckt: z !== 'neu', uid: z === 'abhol' || z === 'aus' ? String(4000123400 + i * 7) : '',
     ausgegeben: z === 'aus' ? new Date(t - i * 864e5).toISOString() : '', benachrichtigt: z === 'abhol' || z === 'aus' ? new Date(t - (i + 1) * 864e5).toISOString() : '',
-    bildRef: '', ustRef: '', erstellt: new Date(t - 30 * 864e5).toISOString(), von: 'Frau Peters', demoOhneVorname: i === 9,
+    bildRef: '', ustRef: '', erstellt: new Date(t - 30 * 864e5).toISOString(), von: 'Frau Peters', demoOhneVorname: i === 9, stufe: 'Lernprofi',
   }));
+  [['Mara Engel', 'BFS25a', 61], ['Nils Ott', 'FOS13', 12]].forEach(([n, k, tage], i) => D.profis.push({ id: String(200 + i), nameId: '', name: n, mail: n.toLowerCase().replace(' ', '.') + '@schule.example', klasse: k, lk: '1', status: 'Offen', stufe: 'Rookie',
+    strike: '', bem: '', gedruckt: false, uid: '', ausgegeben: '', benachrichtigt: '', bildRef: '', ustRef: '', erstellt: new Date(t - tage * 864e5).toISOString(), von: 'Frau Peters' }));
+  D.profis.sort((a, c) => sortDe(a.name, c.name));
   D.bl = [{ id: '900', nameId: '', titel: 'Tom Berger', name: 'Tom Berger', mail: 'tom.berger@schule.example', grund: 'Mehrfach Absprachen im Selbstlernraum nicht eingehalten (Konferenzbeschluss 03.11.).', erstellt: new Date(t - 40 * 864e5).toISOString(), von: 'Frau Peters' }];
   demoVerzeichnis.push({ name: 'Tom Berger', mail: 'tom.berger@schule.example' });
   D.listen = { lp: 'demo', bl: 'demo' };
