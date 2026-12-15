@@ -32,6 +32,13 @@ Ein **Rookie** ist in HeLP aufgenommen, aber noch kein Lernprofi: kein Ausweis, 
 - **Befördern:** im Rookie *⬆ Zum Lernprofi machen*, oder mehrere Rookies ankreuzen → *Zu Lernprofis*. Filter *Rookies* zeigt alle; am Eintrag steht, seit wann jemand Rookie ist. Ein Lernprofi ohne Ausweis lässt sich wieder zum Rookie zurückstufen.
 - HeLP Desk zeigt Rookies in den Lernprofis mit dem Aufkleber „Rookie“.
 
+## Team „HeLP Lernprofis“ (Zugang zur HeLP App)
+
+Wer im Team **HeLP Lernprofis** (Microsoft-365-Gruppe) ist, hat Zugang zur HeLP App. Neue Lernprofis nimmt der Power-Automate-Flow auf, sobald der Ausweis abholbereit ist. Für den **Bestand** gibt es im Lernprofi oben den Schalter **Im Team „HeLP Lernprofis“**: an = im Team, einschalten nimmt auf, ausschalten nimmt (nach Rückfrage) heraus. Der Filter **Nicht im Team** zeigt alle, die noch fehlen.
+
+- Braucht die Berechtigung `GroupMember.ReadWrite.All` (delegiert, **Zustimmung durch die Administration** in Entra) und dass man selbst Mitglied, zum Aufnehmen am besten Besitzer:in des Teams ist.
+- Der Teamstatus wird nach dem Laden still geholt. Fehlt die Zustimmung noch, steht im Lernprofi ein Knopf zum Prüfen, der die Anmeldung mit der neuen Berechtigung anstößt.
+
 ## Ablauf eines Ausweises
 
 1. **Zu drucken:** Lernprofi anlegen, Unterschrift leisten lassen, ggf. Foto (sonst das Office-365-Foto).

@@ -160,6 +160,17 @@ select.wahl{border:0;border-radius:10px;padding:9px 9px;background:#EFEDF3;font-
 .pille{border-radius:20px;padding:3px 10px;font-size:12px;font-weight:700;background:#F1EFF5;color:#4A4658}
 .held-akt{display:flex;flex-direction:column;gap:8px;align-items:stretch}
 @media (max-width:700px){.held{grid-template-columns:auto 1fr}.held-akt{grid-column:1/3;flex-direction:row;flex-wrap:wrap}}
+.team-sch{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:13.5px;flex-wrap:wrap}
+.team-sch .hinweis{font-size:12px}
+.schalter{position:relative;display:inline-flex;align-items:center;gap:9px;cursor:pointer;font-weight:600}
+.schalter input{position:absolute;opacity:0;width:1px;height:1px}
+.schalter .bahn{width:38px;height:22px;border-radius:11px;background:#D9D3E3;position:relative;transition:background .15s;flex:none}
+.schalter .bahn::after{content:'';position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .15s}
+.schalter input:checked+.bahn{background:var(--pink)}
+.schalter input:checked+.bahn::after{transform:translateX(16px)}
+.schalter input:focus-visible+.bahn{outline:2px solid var(--pink);outline-offset:2px}
+.schalter input:disabled+.bahn{opacity:.5}
+.schalter.aus{cursor:default;opacity:.7}
 .warnung{margin:14px 0 0;border-radius:13px;padding:11px 14px;display:flex;gap:10px;align-items:flex-start;font-size:13.5px}
 .warnung.rot{background:#FDE8EC;color:#8E0F27;border:1px solid #F7B9C5}
 .warnung.gelb{background:#FFF6E3;color:#7A4B00;border:1px solid #FFD98A}
@@ -574,6 +585,10 @@ const S = {
   queue: lsLesen('mgr-druckliste', []), format: lsLesen('mgr-format', 'karte'), entwurf: {}, blSel: null, blSuche: '',
   protokoll: lsLesen('mgr-protokoll', []).filter(x => heute(x.t)), scan: null,
 };
+// Team „HeLP Lernprofis“ (Microsoft-365-Gruppe): wer darin ist, hat Zugang zur HeLP App
+const LP_TEAM = 'HeLP Lernprofis', SCOPE_TEAM = ['GroupMember.ReadWrite.All'];
+const T = { id: '', zustand: 'unbekannt', fehler: '', mails: new Set(), ids: new Map() };
+const imTeam = p => !!p?.mail && T.mails.has(p.mail);
 const queueSpeichern = () => { lsSchreiben('mgr-druckliste', S.queue); zaehler(); };
 
 // Spalten auflösen: interner Name, wenn es ihn gibt, sonst über den Anzeigenamen
@@ -710,6 +725,29 @@ const api = {
     } catch (e) { throw new Error(e.status === 404 || e.status === 403 ? 'Die Mitglieder dieses Teams lassen sich nicht lesen. Das geht nur bei Kursteams (Klassenteams) der Schule.' : e.message); }
     const lehrkraft = new Set(l.map(u => u.id)); if (M.konto?.localAccountId) lehrkraft.add(M.konto.localAccountId);
     return v.filter(u => !lehrkraft.has(u.id)).map(u => ({ name: u.displayName || '', mail: String(u.mail || u.userPrincipalName || '').toLowerCase() })).filter(u => u.mail).sort((a, b) => sortDe(a.name, b.name));
+  },
+  // Mitglieder des Teams „HeLP Lernprofis“ lesen; still = ohne Anmeldefenster (beim Laden)
+  async lpTeamLaden(still) {
+    if (D.demo) { T.id = 'demo'; T.mails = new Set(D.profis.filter(p => p.ausgegeben).map(p => p.mail)); return; }
+    const teams = await graphAlle('/me/joinedTeams?$select=id,displayName', { scopes: ['Team.ReadBasic.All'], still });
+    const t = teams.find(x => (x.displayName || '').trim().toLowerCase() === LP_TEAM.toLowerCase());
+    if (!t) throw new Error(`Du bist nicht Mitglied im Team „${LP_TEAM}“. Nur Mitglieder (am besten Besitzer) des Teams können Lernprofis aufnehmen.`);
+    const m = await graphAlle(`/groups/${t.id}/members?$select=id,mail,userPrincipalName&$top=999`, { scopes: SCOPE_TEAM, still });
+    T.id = t.id; T.mails = new Set(); T.ids = new Map();
+    for (const u of m) for (const a of [u.mail, u.userPrincipalName]) if (a) { const k = String(a).toLowerCase(); T.mails.add(k); T.ids.set(k, u.id); }
+  },
+  async lpTeamSetzen(p, rein) {
+    if (D.demo) { rein ? T.mails.add(p.mail) : T.mails.delete(p.mail); return; }
+    let uid = T.ids.get(p.mail);
+    if (!uid) uid = (await graph(`/users/${encodeURIComponent(p.mail)}?$select=id`, { scopes: SCOPES.nutzer })).id;
+    try {
+      if (rein) await graph(`/groups/${T.id}/members/$ref`, { scopes: SCOPE_TEAM, json: { '@odata.id': `https://graph.microsoft.com/v1.0/directoryObjects/${uid}` } });
+      else await graph(`/groups/${T.id}/members/${uid}/$ref`, { scopes: SCOPE_TEAM, method: 'DELETE' });
+    } catch (e) {
+      // schon drin bzw. schon draußen: Ziel erreicht
+      if (!(rein && e.status === 400 && /already exist/i.test(e.message)) && !(!rein && e.status === 404)) throw e;
+    }
+    if (rein) { T.mails.add(p.mail); T.ids.set(p.mail, uid); } else T.mails.delete(p.mail);
   },
   async anlegen(felder) {
     if (D.demo) { const p = { id: String(Date.now()) + Math.random().toString(36).slice(2, 6), uid: '', nameId: '', name: '', mail: '', klasse: '', lk: '', status: 'Offen', stufe: 'Lernprofi', strike: '', bem: '', gedruckt: false, ausgegeben: '', benachrichtigt: '', bildRef: '', ustRef: '', erstellt: new Date().toISOString(), von: 'Demo', ...felder }; D.profis.push(p); return p; }
@@ -879,7 +917,7 @@ function kopf() {
 }
 async function neuLaden() {
   D.status = 'laden'; D.fehler = ''; zaehler(); if (!D.profis.length) ansicht(S.ansicht === 'start' ? 'profis' : S.ansicht);
-  try { await api.laden(); D.status = 'ok'; D.stand = Date.now(); vorlageLaden(); }
+  try { await api.laden(); D.status = 'ok'; D.stand = Date.now(); vorlageLaden(); lpTeamLaden(true); }
   catch (e) {
     D.status = 'fehler';
     D.fehler = e?.status === 403 || e?.status === 401 ? 'Kein Zugriff auf die SharePoint-Listen. Prüfe, ob du zur HeLP-Seite gehörst (Gruppe „HeLP Lehrkräfte“).' : e?.status === 404 ? 'Die SharePoint-Seite wurde nicht gefunden.' : (e?.message || String(e));
@@ -887,6 +925,44 @@ async function neuLaden() {
   if (S.sel && !D.profis.some(p => p.id === S.sel)) S.sel = null;
   S.queue = S.queue.filter(q => D.demo || D.status !== 'ok' || D.profis.some(p => p.id === q.id)); queueSpeichern();
   ansicht(S.ansicht === 'start' ? 'profis' : S.ansicht);
+}
+// Teamstatus im Hintergrund holen; klappt es still nicht, zeigt der Lernprofi einen Knopf zum Prüfen
+async function lpTeamLaden(still) {
+  T.zustand = 'laden'; T.fehler = ''; teamSchalterNeu();
+  try { await api.lpTeamLaden(still); T.zustand = 'ok'; }
+  catch (e) {
+    console.warn('Team', e);
+    if (still && e.interaktion) T.zustand = 'unbekannt';
+    else {
+      T.zustand = 'fehler';
+      T.fehler = /consent|AADSTS65001|AADSTS90094|admin/i.test(e?.errorMessage || e?.message || '') ? 'Dafür braucht der HeLP Manager die Berechtigung „GroupMember.ReadWrite.All“. Eine Administratorin oder ein Administrator muss ihr in Entra einmal zustimmen.'
+        : e?.status === 403 ? 'Microsoft verweigert den Zugriff auf die Mitglieder des Teams. Die Berechtigung „GroupMember.ReadWrite.All“ braucht die Zustimmung einer Administratorin oder eines Administrators.'
+        : (e?.message || String(e));
+    }
+  }
+  if (S.ansicht === 'profis') profisListe();
+  teamSchalterNeu();
+}
+// nur den Schalter neu zeichnen, damit Eingaben im Lernprofi nicht verloren gehen
+function teamSchalterNeu() { const el = $('#teamSch'), p = aktProfi(); if (el && p) el.outerHTML = teamSchalter(p); }
+function teamSchalter(p) {
+  const kopf = `Team „${LP_TEAM}“`;
+  if (T.zustand === 'laden') return `<div class="team-sch" id="teamSch"><span class="hinweis">${kopf}: wird geprüft …</span></div>`;
+  if (T.zustand === 'unbekannt') return `<div class="team-sch" id="teamSch"><button class="btn klein" data-a="lpTeamPruefen">👥 Prüfen, ob im ${esc(kopf)}</button></div>`;
+  if (T.zustand === 'fehler') return `<div class="team-sch" id="teamSch"><span class="hinweis err">${esc(kopf)}: ${esc(T.fehler)}</span><button class="btn klein ghost" data-a="lpTeamPruefen">Erneut versuchen</button></div>`;
+  const an = imTeam(p), ohne = !p.mail;
+  return `<div class="team-sch" id="teamSch"><label class="schalter${ohne ? ' aus' : ''}" title="${ohne ? 'Ohne E-Mail-Adresse lässt sich niemand ins Team aufnehmen' : an ? 'Ist im Team und hat Zugang zur HeLP App – ausschalten nimmt aus dem Team' : 'Einschalten nimmt ins Team auf und gibt Zugang zur HeLP App'}"><input type="checkbox" role="switch" data-a="lpTeam"${an ? ' checked' : ''}${ohne ? ' disabled' : ''}><span class="bahn"></span>Im ${esc(kopf)}</label><span class="hinweis">${an ? 'hat Zugang zur HeLP App' : 'noch kein Zugang zur HeLP App'}</span></div>`;
+}
+async function lpTeamUmschalten(p, rein, el) {
+  if (!rein && !await frage('Aus dem Team nehmen', `<b>${esc(p.name)}</b> wird aus dem Team „${esc(LP_TEAM)}“ entfernt und hat danach keinen Zugang mehr zur HeLP App.`, 'Aus dem Team nehmen', 'gefahr voll')) { el.checked = true; return; }
+  if (rein && aufBlacklist(p) && !await frage('Steht auf der Blacklist', `<b>${esc(p.name)}</b> steht auf der Blacklist. Trotzdem ins Team „${esc(LP_TEAM)}“ aufnehmen?`, 'Trotzdem aufnehmen', 'gefahr voll')) { el.checked = false; return; }
+  el.disabled = true;
+  try { await api.lpTeamSetzen(p, rein); toast(rein ? `${p.name} ist jetzt im Team „${LP_TEAM}“ und hat Zugang zur HeLP App.` : `${p.name} ist nicht mehr im Team „${LP_TEAM}“.`, 'ok'); }
+  catch (e) {
+    el.checked = !rein;
+    toast('Nicht geändert: ' + (e?.status === 403 || /consent|AADSTS65001|admin/i.test(e?.errorMessage || e?.message || '') ? 'Microsoft verweigert das. Nötig ist die Berechtigung „GroupMember.ReadWrite.All“ (Zustimmung durch die Administration) und dass du Besitzer:in des Teams bist.' : e.message), 'err');
+  }
+  profisListe(); teamSchalterNeu();
 }
 const fehlerBand = () => D.fehler ? `<div class="fehlerband"><span>⚠ ${esc(D.fehler)}</span><button class="btn klein" data-a="laden">Erneut versuchen</button></div>` : '';
 
@@ -909,8 +985,10 @@ function startZeigen() {
 
 /* ---------------------------------------------------------------- Lernprofis: Liste */
 const FILTER = [['alle', 'Alle'], ['rookie', 'Rookies'], ['neu', 'Zu drucken'], ['gedruckt', 'UID fehlt'], ['abholbereit', 'Abholbereit'], ['ausgegeben', 'Ausgegeben'], ['offen', 'Status offen'], ['bl', 'Blacklist']];
+const filterListe = () => T.zustand === 'ok' ? [...FILTER, ['ohneTeam', 'Nicht im Team']] : FILTER;
 function passt(p, f) {
   if (f === 'alle') return true;
+  if (f === 'ohneTeam') return T.zustand !== 'ok' || !imTeam(p);
   if (f === 'offen') return p.status === 'Offen' || !p.status;
   if (f === 'bl') return !!aufBlacklist(p);
   return zustand(p)[0] === f;
@@ -923,7 +1001,7 @@ function gefiltert() {
 function profisListe() {
   const klassen = [...new Set(D.profis.map(p => p.klasse).filter(Boolean))].sort(sortDe);
   $('#klasse').innerHTML = '<option value="">Alle Klassen</option>' + klassen.map(k => `<option${k === S.klasse ? ' selected' : ''}>${esc(k)}</option>`).join('');
-  $('#filter').innerHTML = FILTER.map(([k, t]) => `<button class="chip${S.filter === k ? ' an' : ''}" data-filter="${k}">${t} <b>${D.profis.filter(p => passt(p, k) && (!S.klasse || p.klasse === S.klasse)).length}</b></button>`).join('');
+  $('#filter').innerHTML = filterListe().map(([k, t]) => `<button class="chip${S.filter === k ? ' an' : ''}" data-filter="${k}">${t} <b>${D.profis.filter(p => passt(p, k) && (!S.klasse || p.klasse === S.klasse)).length}</b></button>`).join('');
   const liste = gefiltert();
   for (const id of S.wahl) if (!D.profis.some(p => p.id === id)) S.wahl.delete(id);
   $('#anzahl').textContent = D.status === 'laden' && !D.profis.length ? '' : `${liste.length} Lernprofi${liste.length === 1 ? '' : 's'}${S.wahl.size ? ` · ${S.wahl.size} ausgewählt` : ''}`;
@@ -970,7 +1048,8 @@ function profiDetail() {
         <span class="pille" title="Status (wird über die Genehmigung gesetzt)" style="${p.status === 'Genehmigt' ? 'background:var(--pink-h);color:var(--pink)' : p.status === 'Abgelehnt' ? 'background:#FDE8EC;color:var(--err)' : ''}">${esc(p.status || 'kein Status')}</span>
         ${p.strike ? `<span class="pille" style="background:#FFF3DF;color:#B06800">${esc(p.strike)}</span>` : ''}
         <span class="zustand z-${z}">${zustand(p)[1]}</span></div>
-        <div class="hinweis" style="margin-top:6px">${esc(p.mail || 'keine E-Mail-Adresse')}${p.erstellt ? ` · angelegt ${datum(p.erstellt)}${p.von ? ' von ' + esc(p.von) : ''}` : ''}</div></div>
+        <div class="hinweis" style="margin-top:6px">${esc(p.mail || 'keine E-Mail-Adresse')}${p.erstellt ? ` · angelegt ${datum(p.erstellt)}${p.von ? ' von ' + esc(p.von) : ''}` : ''}</div>
+        ${teamSchalter(p)}</div>
       <div class="held-akt">${istRookie(p) ? '' : `<button class="btn${inQueue ? '' : ' prim'}" data-a="queue">${inQueue ? '✓ In der Druckliste' : '🖨 In die Druckliste'}</button>`}<button class="btn gefahr" data-a="loeschen">Löschen</button></div>
     </section>
     ${bl ? `<div class="warnung rot"><span style="font-size:20px">⚡</span><div><b>Steht auf der Blacklist – bitte Rücksprache halten!</b>${esc(bl.grund || 'Ohne Begründung')}${bl.von ? ` <span class="hinweis">(${esc(bl.von)}, ${datum(bl.erstellt)})</span>` : ''}</div></div>` : ''}
@@ -1554,6 +1633,8 @@ document.addEventListener('click', async e => {
     }
     case 'ausgeben': case 'zuruecknehmen': if (p && await ausgeben(p, a === 'zuruecknehmen')) { profisListe(); profiDetail(); } return;
     case 'ersatz': return p && ersatzausweis(p);
+    case 'lpTeamPruefen': return lpTeamLaden(false);
+    case 'lpTeam': return p && lpTeamUmschalten(p, e.target.checked, e.target);
     case 'zumLernprofi': if (p && await frage('Zum Lernprofi machen', `<b>${esc(p.name)}</b> wird Lernprofi. Danach kann der Ausweis gedruckt werden.`, 'Zum Lernprofi machen')) await stufeSetzen([p], 'Lernprofi'); return;
     case 'zumRookie': if (p && await frage('Zum Rookie zurückstufen', `<b>${esc(p.name)}</b> wird wieder als Rookie geführt und bekommt keinen Ausweis.`, 'Zurückstufen')) await stufeSetzen([p], 'Rookie'); return;
     case 'unterschreiben': return p && unterschriftDialog(p);
